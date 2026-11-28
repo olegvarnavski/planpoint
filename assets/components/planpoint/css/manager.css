@@ -19,11 +19,11 @@
 .pe-scheme-grid .x-grid3-cell-inner{padding-top:12px;padding-bottom:12px;white-space:normal;line-height:1.5}
 .pe-thumb{width:100px;height:62px;max-width:100px;max-height:62px;object-fit:contain;border:1px solid #e5e9ec;border-radius:3px;background:white}
 .pe-row-title{font-weight:600;color:#263b47;font-size:13px}
-.pe-row-meta{color:#7a8992;margin-top:5px;font-size:11px}
+.pe-row-meta{color:#50636e;margin-top:5px;font-size:11px}
 .pe-floor-summary{color:#475b67;line-height:1.6}
 .pe-row-action{width:22px;height:22px;padding:3px;margin:6px 2px 0 0;border-radius:3px;cursor:pointer;box-sizing:content-box}
 .pe-row-action:hover{background:#e8eef1}
-.pe-empty{text-align:center;padding:36px 20px;color:#7b8b95;line-height:1.9}
+.pe-empty{text-align:center;padding:36px 20px;color:#51646f;line-height:1.9}
 .pe-empty b{color:#344c5b;font-size:15px}
 .pe-properties fieldset{margin:0 0 12px;padding:10px;border-color:#dfe5e9;border-radius:3px}
 .pe-properties .x-form-item{margin:0 0 12px}
@@ -33,7 +33,7 @@
 .pe-unsaved{color:#a96e18;font-weight:600}
 .pe-saved{color:#4a8169}
 .pe-floor-card{display:flex;align-items:center;gap:16px;padding:16px;background:#f8fafb;border-bottom:1px solid #e3e9ec;line-height:1.8}
-.pe-floor-card p{margin:3px 0;color:#81929c}
+.pe-floor-card p{margin:3px 0;color:#51646f}
 .pe-editor-window .pe-canvas{padding:20px;background:#eef2f4;background-image:radial-gradient(#d5dde2 .8px,transparent .8px);background-size:12px 12px}
 .pe-editor-window .pe-canvas>svg{box-shadow:0 2px 12px #21374715}
 .pe-create-preview{margin:4px 0 12px;padding:18px;background:#f4f7f9;border:1px dashed #cdd9e0;border-radius:3px;text-align:center;line-height:1.7;color:#78909d}
@@ -69,3 +69,14 @@
 .pp-tool:hover{background:#e7f2f3;border-color:#83b8b8}
 .pp-tool.pp-active{background:#cdeceb;border-color:#30999b}
 .pp-tool:focus-visible{outline:2px solid #30999b;outline-offset:1px}
+
+.pp-row-button:focus-visible{outline:2px solid #176f80;outline-offset:1px}
+
+.pp-field-help{margin:3px 0 8px;color:#50636e;font-size:12px;line-height:1.4}
+.pp-guide{padding:16px 22px;color:#314653;line-height:1.55}
+.pp-guide h3{font-size:16px;margin:0 0 8px}
+.pp-guide h4{font-size:14px;margin:16px 0 4px}
+.pp-guide ol{list-style:decimal;padding-left:22px;margin-bottom:16px}
+.pp-guide li,.pp-guide p{margin-bottom:6px}
+.pp-guide pre{overflow:auto;padding:10px;background:#f1f4f6;user-select:text;white-space:pre}
+.pp-guide [role=status]{min-height:1.55em}

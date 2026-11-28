@@ -1,5 +1,10 @@
 <?php
-class PlanPointApiProcessor extends modProcessor
+if (class_exists(\MODX\Revolution\Processors\Processor::class)) {
+    abstract class PlanPointProcessorBase extends \MODX\Revolution\Processors\Processor {}
+} else {
+    abstract class PlanPointProcessorBase extends modProcessor {}
+}
+class PlanPointApiProcessor extends PlanPointProcessorBase
 {
     public function process()
     {
@@ -29,7 +34,7 @@ class PlanPointApiProcessor extends modProcessor
             }
             return $this->success('',array('data'=>$out));
         } catch (InvalidArgumentException $e) { return $this->failure($e->getMessage()); }
-        catch (Throwable $e) { $this->modx->log(modX::LOG_LEVEL_ERROR,'[PlanPoint] '.$e->getMessage()); return $this->failure($e->getMessage()); }
+        catch (Throwable $e) { $this->modx->log($this->modx::LOG_LEVEL_ERROR,'[PlanPoint] '.$e->getMessage()); return $this->failure($e->getMessage()); }
     }
 }
 return 'PlanPointApiProcessor';

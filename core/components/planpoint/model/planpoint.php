@@ -11,6 +11,18 @@ class PlanPoint
         if (!preg_match('/^[a-zA-Z0-9_]*$/',$prefix)) throw new RuntimeException('Invalid prefix');
         $this->s=$prefix.'planpoint_schemes'; $this->a=$prefix.'planpoint_assignments'; $this->l=$prefix.'planpoint_locks';
     }
+    private function modelClass($name)
+    {
+        return $this->modx instanceof \MODX\Revolution\modX ? 'MODX\\Revolution\\'.$name : $name;
+    }
+    private function mediaSource($id)
+    {
+        if ($this->modx instanceof \MODX\Revolution\modX) {
+            return \MODX\Revolution\Sources\modMediaSource::getDefaultSource($this->modx,$id,false);
+        }
+        $this->modx->loadClass('sources.modMediaSource');
+        return modMediaSource::getDefaultSource($this->modx,$id,false);
+    }
     public function ids($kind)
     {
         return array_values(array_filter(array_map('intval',explode(',', $this->modx->getOption('planpoint.'.$kind.'_templates',null,'')))));
@@ -23,7 +35,7 @@ class PlanPoint
     }
     public function resource($id, $access=true)
     {
-        $r=$this->modx->getObject('modResource',array('id'=>(int)$id,'deleted'=>0));
+        $r=$this->modx->getObject($this->modelClass('modResource'),array('id'=>(int)$id,'deleted'=>0));
         if (!$r) throw new InvalidArgumentException('Ресурс не найден.');
         if ($access && !$r->checkPolicy('view')) throw new RuntimeException('Нет доступа к ресурсу.');
         return $r;
@@ -51,7 +63,7 @@ class PlanPoint
     {
         $templates=$this->ids('house'); if (!$templates) return array();
         $out=array();
-        foreach($this->modx->getCollection('modResource',array('template:IN'=>$templates,'deleted'=>0)) as $house) {
+        foreach($this->modx->getCollection($this->modelClass('modResource'),array('template:IN'=>$templates,'deleted'=>0)) as $house) {
             if ($house->checkPolicy('view')) $out[]=array('id'=>(int)$house->get('id'),'title'=>$house->get('pagetitle'));
         }
         usort($out,function($a,$b){return strnatcasecmp($a['title'],$b['title']);}); return $out;
@@ -59,12 +71,12 @@ class PlanPoint
     public function floors($houseId)
     {
         $house=$this->house($houseId); $out=array();
-        $children=$this->modx->getCollection('modResource',array('parent'=>(int)$houseId,'deleted'=>0,'context_key'=>$house->get('context_key')));
+        $children=$this->modx->getCollection($this->modelClass('modResource'),array('parent'=>(int)$houseId,'deleted'=>0,'context_key'=>$house->get('context_key')));
         foreach ($children as $r) {
             if (!$r->checkPolicy('view')) continue;
             if (in_array((int)$r->get('template'),$this->ids('floor'),true)) $out[]=$this->floorData($r,'');
             elseif (in_array((int)$r->get('template'),$this->ids('section'),true)) {
-                $fs=$this->modx->getCollection('modResource',array('parent'=>$r->get('id'),'deleted'=>0,'context_key'=>$house->get('context_key')));
+                $fs=$this->modx->getCollection($this->modelClass('modResource'),array('parent'=>$r->get('id'),'deleted'=>0,'context_key'=>$house->get('context_key')));
                 foreach ($fs as $f) if ($f->checkPolicy('view') && in_array((int)$f->get('template'),$this->ids('floor'),true)) $out[]=$this->floorData($f,$r->get('pagetitle'));
             }
         }
@@ -148,11 +160,11 @@ class PlanPoint
     public function assign($schemeId,$selected,$snapshot,$confirmed=false)
     {
         $s=$this->get($schemeId); $houseId=(int)$s['house_id'];
-        $available=$this->floors($houseId); $map=array(); foreach($available as $f) $map[(int)$f['id']]=$f;
-        $selected=array_values(array_unique(array_map('intval',$selected)));
-        foreach($selected as $fid) if (!isset($map[$fid])) throw new InvalidArgumentException('Этаж не принадлежит дому или недоступен.');
-        return $this->transaction($houseId,function()use($schemeId,$selected,$snapshot,$map){
-            $this->get($schemeId); // deletion may have happened before acquiring lock
+        return $this->transaction($houseId,function()use($schemeId,$selected,$snapshot,$houseId){
+            $this->get($schemeId);
+            $available=$this->floors($houseId); $map=array(); foreach($available as $f) $map[(int)$f['id']]=$f;
+            $selected=array_values(array_unique(array_map('intval',$selected)));
+            foreach($selected as $fid) if (!isset($map[$fid])) throw new InvalidArgumentException('Этаж не принадлежит дому или недоступен.');
             foreach($map as $fid=>$f) {
                 $current=$this->query("SELECT * FROM {$this->a} WHERE floor_id=?",array($fid))->fetch(PDO::FETCH_ASSOC);
                 $before=isset($snapshot[(string)$fid])?$snapshot[(string)$fid]:null;
@@ -186,6 +198,7 @@ class PlanPoint
     {
         $house=$this->houseForFloor($floorId); $houseId=(int)$house->get('id');
         return $this->transaction($houseId,function()use($floorId,$schemeId,$snapshot,$houseId){
+            if ((int)$this->houseForFloor($floorId)->get('id')!==$houseId) throw new RuntimeException('Этаж перемещён. Обновите данные.');
             if ($schemeId) { $s=$this->get($schemeId); if ((int)$s['house_id']!==$houseId) throw new InvalidArgumentException('Схема другого дома.'); }
             $current=$this->query("SELECT * FROM {$this->a} WHERE floor_id=?",array((int)$floorId))->fetch(PDO::FETCH_ASSOC);
             if (json_encode($current?:null)!==json_encode($snapshot?:null)) throw new RuntimeException('Назначение этажа изменилось. Обновите данные.');
@@ -229,16 +242,16 @@ class PlanPoint
                 $folder=trim($this->modx->getOption('planpoint.image_folder',null,'plans'),'/').'/';
                 if (strpos($s['image']['path'],$folder)!==0) { $result['message']='Схема удалена. Изображение вне папки модуля сохранено.'; return $result; }
                 $this->image($s['image']['path']);
-                $source=modMediaSource::getDefaultSource($this->modx,(int)$s['image']['source'],false); $source->initialize();
+                $source=$this->mediaSource((int)$s['image']['source']); $source->initialize();
                 if (!$source->checkPolicy('remove') || !$source->removeObject($s['image']['path'])) throw new RuntimeException('Источник не разрешил удалить изображение.');
                 $result['file_preserved']=false; $result['message']='Схема, назначения и изображение удалены.'; return $result;
             });
-        } catch(Throwable $e) { $this->modx->log(modX::LOG_LEVEL_ERROR,'[PlanPoint file removal] '.$e->getMessage()); $result['message']='Схема удалена, изображение сохранено: '.$e->getMessage(); return $result; }
+        } catch(Throwable $e) { $this->modx->log($this->modx::LOG_LEVEL_ERROR,'[PlanPoint file removal] '.$e->getMessage()); $result['message']='Схема удалена, изображение сохранено: '.$e->getMessage(); return $result; }
     }
     public function imageTV()
     {
         $name=trim($this->modx->getOption('planpoint.image_tv',null,'imgMigx'));
-        return $name?$this->modx->getObject('modTemplateVar',array('name'=>$name)):null;
+        return $name?$this->modx->getObject($this->modelClass('modTemplateVar'),array('name'=>$name)):null;
     }
     public function sourceId()
     {
@@ -264,10 +277,9 @@ class PlanPoint
     public function image($path)
     {
         $sourceId=$this->sourceId();
-        $this->modx->loadClass('sources.modMediaSource');
-        $source=modMediaSource::getDefaultSource($this->modx,$sourceId,false);
+        $source=$this->mediaSource($sourceId);
         if (!$source || !$source->initialize() || !$source->checkPolicy('view')) throw new RuntimeException('Источник файлов недоступен.');
-        if ($source->get('class_key')!=='sources.modFileMediaSource') throw new InvalidArgumentException('Первая альфа поддерживает файловый источник MODX.');
+        if (!($source instanceof \MODX\Revolution\Sources\modFileMediaSource || $source->get('class_key')==='sources.modFileMediaSource')) throw new InvalidArgumentException('Первая альфа поддерживает файловый источник MODX.');
         $path=trim($path); $public=$source->getObjectUrl('');
         if ($public && strpos($path,$public)===0) $path=substr($path,strlen($public));
         $path=ltrim(str_replace('\\','/',trim($path)),'/');
@@ -282,9 +294,8 @@ class PlanPoint
     }
     public function upload($file)
     {
-        $this->modx->loadClass('sources.modMediaSource');
-        $source=modMediaSource::getDefaultSource($this->modx,$this->sourceId(),false);
-        if (!$source || !$source->initialize() || !$source->checkPolicy('create') || $source->get('class_key')!=='sources.modFileMediaSource') throw new RuntimeException('Нет права загрузки в файловый источник.');
+        $source=$this->mediaSource($this->sourceId());
+        if (!$source || !$source->initialize() || !$source->checkPolicy('create') || !($source instanceof \MODX\Revolution\Sources\modFileMediaSource || $source->get('class_key')==='sources.modFileMediaSource')) throw new RuntimeException('Нет права загрузки в файловый источник.');
         if ($file['error']!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']) || $file['size']>20*1024*1024) throw new InvalidArgumentException('Ошибка загрузки или файл больше 20 МБ.');
         $info=@getimagesize($file['tmp_name']);
         if (!$info || !in_array($info[2],array(IMAGETYPE_PNG,IMAGETYPE_JPEG),true)) throw new InvalidArgumentException('Нужен PNG или JPG.');
@@ -294,8 +305,10 @@ class PlanPoint
         $cursor=$base;
         foreach(explode('/',$folder) as $part) { $cursor.='/'.$part; if (!is_dir($cursor) && !mkdir($cursor,0755)) throw new RuntimeException('Не удалось создать папку.'); if (strpos(realpath($cursor),$base.DIRECTORY_SEPARATOR)!==0) throw new RuntimeException('Папка вне источника.'); }
         $name=bin2hex(random_bytes(16)).($info[2]===IMAGETYPE_PNG?'.png':'.jpg');
-        if (!$source->checkFiletype($name)) throw new RuntimeException('Тип файла запрещён настройками источника.');
-        if (!move_uploaded_file($file['tmp_name'],$cursor.'/'.$name)) throw new RuntimeException('Не удалось сохранить файл.');
+        $file['name']=$name;
+        if (!$source->uploadObjectsToContainer($folder.'/',array($file)) || !is_file($cursor.'/'.$name)) {
+            throw new RuntimeException('Источник не принял изображение. Проверьте разрешённые типы и размер файла.');
+        }
         return $this->image($folder.'/'.$name);
     }
     public function render($floorId,$tpl,$empty,$inner=false)
@@ -311,7 +324,41 @@ class PlanPoint
             $esc=function($v){return str_replace(array('[',']','{','}'),array('&#91;','&#93;','&#123;','&#125;'),htmlspecialchars($v,ENT_QUOTES,'UTF-8'));};
             if ($inner) return '<picture><img class="plan-svg__img" src="'.$esc($s['image']['url']).'" alt="'.$esc($s['title']).'" width="'.(int)$s['image']['width'].'" height="'.(int)$s['image']['height'].'"></picture>'.$svg;
             return $this->modx->getChunk($tpl,array('scheme_id'=>$s['id'],'house_id'=>$s['house_id'],'floor_id'=>(int)$floorId,'title'=>$esc($s['title']),'image_url'=>$esc($s['image']['url']),'image_width'=>$s['image']['width'],'image_height'=>$s['image']['height'],'viewbox'=>$doc['viewbox'],'svg'=>$svg));
-        } catch(Throwable $e) { $this->modx->log(modX::LOG_LEVEL_ERROR,'[PlanPoint] '.$e->getMessage()); return $inner?'':$this->modx->getChunk($empty); }
+        } catch(Throwable $e) { $this->modx->log($this->modx::LOG_LEVEL_ERROR,'[PlanPoint] '.$e->getMessage()); return $inner?'':$this->modx->getChunk($empty); }
+    }
+    public function reconcileResources(array $ids)
+    {
+        $ids=array_values(array_unique(array_filter(array_map('intval',$ids))));
+        if (!$ids) return;
+        $resources=$this->modx->getTableName($this->modelClass('modResource'));
+        $params=implode(',',array_fill(0,count($ids),'?'));
+        // Only assignments under the changed floor, section or house can be affected.
+        $sql="SELECT a.floor_id, s.house_id FROM {$this->a} a
+              JOIN {$this->s} s ON s.id=a.scheme_id
+              LEFT JOIN $resources f ON f.id=a.floor_id
+              WHERE a.floor_id IN ($params) OR f.parent IN ($params) OR s.house_id IN ($params)";
+        $changed=$this->transaction(0,function() use ($sql,$ids) {
+            $rows=$this->query($sql,array_merge($ids,$ids,$ids))->fetchAll(PDO::FETCH_ASSOC);
+            $changed=array();
+            foreach ($rows as $row) {
+                $floorId=(int)$row['floor_id'];
+                try {
+                    $house=$this->houseForFloor($floorId,false);
+                    if ((int)$house->get('id')===(int)$row['house_id']) continue;
+                    $reason='этаж перенесён в другой дом';
+                } catch (InvalidArgumentException $e) {
+                    $reason=$e->getMessage();
+                }
+                $this->query("UPDATE {$this->a} SET scheme_id=0,revision=revision+1,updated_at=?,updated_by=? WHERE floor_id=?",
+                    array(date('Y-m-d H:i:s'),(int)$this->modx->user->get('id'),$floorId));
+                $changed[$floorId]=$reason;
+            }
+            return $changed;
+        });
+        foreach ($changed as $floorId=>$reason) {
+            $this->modx->log($this->modx::LOG_LEVEL_INFO,"[PlanPoint] Снято назначение этажа #$floorId: $reason");
+        }
+        if ($changed) $this->refreshCache(array_keys($changed));
     }
     public function refreshCache($floorIds)
     {
@@ -320,9 +367,9 @@ class PlanPoint
         foreach(array_unique(array_map('intval',$floorIds)) as $id) {
             if ($id<=0) continue;
             try {
-                $resource=$this->modx->getObject('modResource',array('id'=>$id));
+                $resource=$this->modx->getObject($this->modelClass('modResource'),array('id'=>$id));
                 if ($resource) $resource->clearCache();
-            } catch(Throwable $e) { $this->modx->log(modX::LOG_LEVEL_ERROR,'[PlanPoint cache #'.$id.'] '.$e->getMessage()); }
+            } catch(Throwable $e) { $this->modx->log($this->modx::LOG_LEVEL_ERROR,'[PlanPoint cache #'.$id.'] '.$e->getMessage()); }
         }
     }
 }

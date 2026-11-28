@@ -2,7 +2,7 @@
 
 ## Пакет
 
-Скачайте `dist/planpoint-0.2.2-alpha.transport.zip`. ZIP, который GitHub создаёт через «Download ZIP», содержит исходники и не является транспортным пакетом MODX.
+Для MODX 3 используйте `dist/modx3/planpoint-0.3.2-alpha.transport.zip`. Для MODX 2.8 скачайте `dist/planpoint-0.2.2-alpha.transport.zip`. ZIP, который GitHub создаёт через «Download ZIP», содержит исходники и не является транспортным пакетом MODX.
 
 Загрузите transport.zip в `core/packages/`, найдите локальные пакеты в менеджере MODX и установите PlanPoint. Для обновления существующего `planpoint` удалять предыдущую версию не нужно. После обновления перезагрузите страницу менеджера с обновлением кеша браузера.
 

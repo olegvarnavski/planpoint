@@ -8,7 +8,82 @@ function api(op,params,done,onFailure){
         success:function(r){try{var a=Ext.decode(r.responseText);if(!a.success){if(onFailure)onFailure();fail(a.message||'Ошибка запроса');return;}done(a.object.data);}catch(e){if(onFailure)onFailure();fail(e.message);}},
         failure:function(){if(onFailure)onFailure();fail('Сервер недоступен. Изменения на экране сохранены.');}});
 }
-function field(label,value){return new Ext.form.TextField({fieldLabel:label,value:value||'',anchor:'96%'});}
+function explain(control, text) {
+    control.on('afterrender', function () {
+        var input = control.getEl().dom;
+        input.title = text;
+        var container = input.closest('.x-form-element');
+        if (!container) {
+            input.setAttribute('aria-label', text);
+            return;
+        }
+        var note = document.createElement('div');
+        note.id = Ext.id();
+        note.className = 'pp-field-help';
+        note.textContent = text;
+        container.appendChild(note);
+        input.setAttribute('aria-describedby', note.id);
+    });
+    return control;
+}
+function field(label,value){
+    var hints={
+        'Название':'Например, «Типовой этаж, корпус А». По названию схему находят в списке.',
+        'Подъезд/Секция':'Для ключа x2-03 введите 2. Для x-03 оставьте поле пустым. Изменение секции влияет на новые контуры.',
+        'Изображение':'Путь и размеры появятся после выбора файла PNG или JPG.',
+        'Номер':'Введите номер квартиры, сохраняя начальные нули. Например, 03.',
+        'data-i':'Точный ключ карточки на сайте, например x2-03. Правка применяется при выходе из поля.'
+    };
+    return explain(new Ext.form.TextField({fieldLabel:label,value:value||'',anchor:'96%'}), hints[label]);
+}
+function guide() {
+    var examples = [
+        ['Шаблон или чанк MODX', 'Вставьте в место для плана на странице этажа. Сниппет возьмёт ID текущего ресурса и выведет схему в стандартной обёртке.', '[[!PlanPointRender]]'],
+        ['Файловый шаблон Fenom', 'В chunks/catalog/plan/svg.tpl замените вывод изображения и SVG из старого TV. Внутри существующего блока .plan-svg оставьте подписи улиц и HTML-метки квартир.', [
+            "{set $scheme = $_modx->runSnippet('PlanPointRender', [",
+            "    'floorId' => $_modx->resource.id,",
+            "    'inner' => 1",
+            "])}",
+            "{if $scheme | trim}",
+            "    {$scheme}",
+            "{else}",
+            "    <p>Планировка этого этажа пока не добавлена.</p>",
+            "{/if}"
+        ].join('\n')]
+    ];
+    var content = '<h3>Создать и показать схему</h3><ol>' +
+        '<li>Откройте сохранённый ресурс дома и вкладку «Планировки». Нажмите «Добавить схему», введите название и выберите PNG или JPG.</li>' +
+        '<li>В редакторе выберите многоугольник. Обведите квартиру щелчками и замкните контур нажатием на первую вершину. Shift выравнивает сторону, Esc отменяет незаконченный контур.</li>' +
+        '<li>Выберите контур стрелкой. Проверьте номер и ключ data-i. Если на сайте используются метки квартир, включите SVG-точки и проверьте положение точки.</li>' +
+        '<li>Нажмите «Сохранить» или Ctrl+S. Закройте редактор, нажмите «Этажи» у схемы, отметьте этажи и нажмите «Сохранить назначения».</li></ol>' +
+        '<h3>Подключить к сайту</h3><p>Выберите пример для своего шаблона. Код добавляют один раз в шаблон этажа.</p>';
+    examples.forEach(function(example, index) {
+        content += '<h4>'+E(example[0])+'</h4><p>'+E(example[1])+'</p><pre><code>'+E(example[2])+'</code></pre>' +
+            '<button type="button" class="pp-row-button" data-copy="'+index+'">Копировать код</button>';
+    });
+    content += '<p role="status" aria-live="polite"></p><h3>Проверить результат</h3><p>Откройте назначенный этаж. Для каждой видимой метки ключи контура data-i, точки data-pin и карточки квартиры должны совпасть, включая дефисы и нули. Переходы и статусы брони обрабатывает JavaScript сайта.</p>';
+    var win = new Ext.Window({title:'Инструкция PlanPoint',modal:true,layout:'fit',
+        width:Math.min(window.innerWidth-24,720),height:Math.min(window.innerHeight-32,680),
+        items:[{xtype:'panel',border:false,autoScroll:true,html:'<div class="pp-guide">'+content+'</div>'}],
+        buttons:[{text:'Закрыть',handler:function(){win.close();}}]});
+    win.show();
+    win.getEl().on('click',function(event){
+        var button=event.getTarget('button[data-copy]');
+        if (!button) return;
+        var status=win.getEl().dom.querySelector('[role="status"]');
+        function selectCode(){
+            var selection=window.getSelection(),range=document.createRange();
+            range.selectNodeContents(button.previousElementSibling);
+            selection.removeAllRanges();selection.addRange(range);
+            status.textContent='Код выделен. Нажмите Ctrl+C или ⌘C.';
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(examples[Number(button.dataset.copy)][2]).then(function(){
+                status.textContent='Код скопирован.';
+            },selectCode);
+        } else selectCode();
+    });
+}
 var imageBrowser=null,imageCallback=null;
 function chooseImage(form,callback){
     imageCallback=callback;
@@ -29,7 +104,7 @@ function imagePicker(current,callback){
     var host=new Ext.Panel({border:false,bodyStyle:'padding:18px',html:'<div id="'+uid+'"></div>'});
     function accept(value){var request=++pending;validating=false;if(!value){selectedImage=null;preview.update('<div class="pe-create-preview">Изображение не выбрано</div>');return;}validating=true;api('image',{house_id:C.houseId,path:value},function(image){if(request!==pending)return;validating=false;selectedImage=image;preview.update('<div class="pe-create-preview"><img src="'+E(image.url)+'" alt=""></div>');},function(){if(request===pending){validating=false;selectedImage=null;}});}
     var preview=new Ext.Panel({border:false,html:'<div class="pe-create-preview">'+(current?'<img src="'+E(current.url)+'" alt="">':'Выберите или загрузите PNG / JPG')+'</div>'});
-    var w=new Ext.Window({title:'Изображение планировки',width:660,autoHeight:true,modal:true,items:[host,preview],buttons:[{text:'Использовать изображение',handler:function(){if(validating){fail('Дождитесь проверки изображения.');return;}if(!selectedImage){fail('Выберите изображение.');return;}callback(selectedImage);w.close();}},{text:'Отмена',handler:function(){w.close();}}],listeners:{destroy:function(){pending++;if(picker){if(picker.getInput&&picker.getInput().window)picker.getInput().window.destroy();if(picker.fileform)picker.fileform.destroy();if(picker.window)picker.window.destroy();picker.destroy();}}}});
+    var w=new Ext.Window({title:'Изображение планировки',width:Math.min(window.innerWidth-24,660),autoHeight:true,modal:true,items:[host,preview],buttons:[{text:'Использовать изображение',handler:function(){if(validating){fail('Дождитесь проверки изображения.');return;}if(!selectedImage){fail('Выберите изображение.');return;}callback(selectedImage);w.close();}},{text:'Отмена',handler:function(){w.close();}}],listeners:{destroy:function(){pending++;if(picker){if(picker.getInput&&picker.getInput().window)picker.getInput().window.destroy();if(picker.fileform)picker.fileform.destroy();if(picker.window)picker.window.destroy();picker.destroy();}}}});
     w.show();
     if(C.mixedImage&&window.mixedimage&&Ext.ComponentMgr.types['mixedimage-panel']){
         var config=Ext.apply({},C.mixedImage);Ext.apply(config,{xtype:'mixedimage-panel',renderTo:uid,tvId:uid,tvFieldId:'tv'+uid,value:current?current.path:'',removeFile:false,showPreview:false});
@@ -42,12 +117,13 @@ function imagePicker(current,callback){
 }
 function creation(refresh){
     var title=field('Название'),section=field('Подъезд/Секция'),imageField=field('Изображение'),image=null,pins=new Ext.form.Checkbox({fieldLabel:'SVG-точки',checked:true});
+    explain(pins,'Добавляет в SVG точки привязки для меток квартир на сайте.');
     section.emptyText='Необязательно. Например: 2';imageField.setReadOnly(true);
     var setImage=function(i){image=i;imageField.setValue(i.path+' ('+i.width+' × '+i.height+')');};
     var previewBox=new Ext.Panel({border:false,html:'<div class="pe-create-preview">Готовое изображение PNG или JPG<br><small>Без обрезки и изменения размеров</small></div>'});
     var originalSetImage=setImage;setImage=function(i){originalSetImage(i);previewBox.update('<div class="pe-create-preview"><img src="'+E(i.url)+'" alt=""></div>');};
     var form=new Ext.form.FormPanel({bodyStyle:'padding:18px',labelAlign:'top',items:[title,section,previewBox,{xtype:'button',text:'Выбрать изображение',handler:function(){imagePicker(image,setImage);}},imageField,pins]});
-    var win=new Ext.Window({title:'Добавить схему',modal:true,width:560,autoHeight:true,items:[form],buttons:[{text:'Создать и открыть',handler:function(){
+    var win=new Ext.Window({title:'Добавить схему',modal:true,width:Math.min(window.innerWidth-24,560),autoHeight:true,items:[form],buttons:[{text:'Создать и открыть',handler:function(){
         if(!title.getValue().trim()||!image){fail('Укажите название и изображение.');return;}
         api('save',{house_id:C.houseId,title:title.getValue(),section:section.getValue(),image_path:image.path,show_pins:pins.getValue()?1:0,svg_code:'<svg class="plan-svg__svg" viewBox="0 0 '+image.width+' '+image.height+'" xmlns="http://www.w3.org/2000/svg"></svg>'},function(s){win.close();refresh();edit(s,refresh);});
     }},{text:'Отмена',handler:function(){win.close();}}]});win.show();
@@ -64,7 +140,10 @@ function assignments(s,refresh){
         var from=new Ext.form.NumberField({width:55,emptyText:'С'}),to=new Ext.form.NumberField({width:55,emptyText:'По'});
         var sectionStore=new Ext.data.ArrayStore({fields:['value'],data:[['Все подъезды']].concat(Object.keys(groups).map(function(x){return[x];}))});
         var groupSelect=new Ext.form.ComboBox({store:sectionStore,displayField:'value',valueField:'value',tpl:'<tpl for="."><div class="x-combo-list-item">{value:htmlEncode}</div></tpl>',mode:'local',triggerAction:'all',editable:false,value:'Все подъезды',width:160});
-        var win=new Ext.Window({title:'Назначить этажам: '+E(s.title),modal:true,width:580,height:560,layout:'fit',items:[tree],tbar:[groupSelect,from,to,{text:'Выбрать диапазон',handler:function(){var a=from.getValue(),b=to.getValue();if(a===''||b===''||a>b){fail('Укажите корректный диапазон.');return;}root.cascade(function(n){var f=n.attributes.floor;if(f && String(f.number).trim()!=='' && Number.isFinite(Number(f.number)) && Number(f.number)>=a && Number(f.number)<=b && (groupSelect.getValue()==='Все подъезды'||(f.section||'Без подъезда')===groupSelect.getValue())){n.getUI().toggleCheck(true);n.attributes.checked=true;}});}}],buttons:[{text:'Сохранить назначения',handler:function(){
+        explain(from,'Первый номер этажа в диапазоне');
+        explain(to,'Последний номер этажа включительно');
+        explain(groupSelect,'Подъезд для выбора диапазона этажей');
+        var win=new Ext.Window({title:'Назначить этажам: '+E(s.title),modal:true,width:Math.min(window.innerWidth-24,580),height:560,layout:'fit',items:[tree],tbar:[groupSelect,from,to,{text:'Выбрать диапазон',handler:function(){var a=from.getValue(),b=to.getValue();if(a===''||b===''||a>b){fail('Укажите корректный диапазон.');return;}root.cascade(function(n){var f=n.attributes.floor;if(f && String(f.number).trim()!=='' && Number.isFinite(Number(f.number)) && Number(f.number)>=a && Number(f.number)<=b && (groupSelect.getValue()==='Все подъезды'||(f.section||'Без подъезда')===groupSelect.getValue())){n.getUI().toggleCheck(true);n.attributes.checked=true;}});}}],buttons:[{text:'Сохранить назначения',handler:function(){
             var selected=tree.getChecked().filter(function(n){return !!n.attributes.floor;}).map(function(n){return n.attributes.floor.id;});
             var conflicts=selected.filter(function(fid){return snapshot[fid]&&Number(snapshot[fid].scheme_id)>0&&Number(snapshot[fid].scheme_id)!==Number(s.id);});
             if(conflicts.length&&!window.confirm('Заменить текущие схемы этажей: '+conflicts.map(function(id){var f=floors.find(function(f){return f.id===id;});return(f.section?f.section+' / ':'')+(f.number||f.title)+' (#'+id+')';}).join(', ')+'?'))return;
@@ -79,7 +158,8 @@ function changeFloor(refresh){
     api('floor-info',{floor_id:C.floorId},function(info){api('list',{house_id:C.houseId},function(items){
         var store=new Ext.data.ArrayStore({fields:['id','title'],data:[[0,'Схема не выбрана']].concat(items.map(function(s){return[s.id,s.title];}))});
         var select=new Ext.form.ComboBox({store:store,valueField:'id',displayField:'title',tpl:'<tpl for="."><div class="x-combo-list-item">{title:htmlEncode}</div></tpl>',mode:'local',triggerAction:'all',editable:false,value:info.scheme?info.scheme.id:0,anchor:'100%'});
-        var w=new Ext.Window({title:'Планировка этажа #'+C.floorId,width:440,autoHeight:true,modal:true,items:[{xtype:'form',bodyStyle:'padding:16px',items:[select]}],buttons:[{text:'Применить',handler:function(){
+        explain(select,'Выберите схему дома или снимите назначение у этого этажа.');
+        var w=new Ext.Window({title:'Планировка этажа #'+C.floorId,width:Math.min(window.innerWidth-24,440),autoHeight:true,modal:true,items:[{xtype:'form',bodyStyle:'padding:16px',items:[select]}],buttons:[{text:'Применить',handler:function(){
             if(!window.confirm('Изменить назначение только текущему этажу #'+C.floorId+'?'))return;
             api('set-floor',{floor_id:C.floorId,scheme_id:select.getValue()||0,snapshot:Ext.encode(info.assignment)},function(){w.close();refresh();});
         }},{text:'Отмена',handler:function(){w.close();}}]});w.show();
@@ -97,6 +177,7 @@ function edit(s,refresh){
     var title=field('Название',s.title),section=field('Подъезд/Секция',s.section),number=field('Номер',''),keyField=field('data-i','');
     section.emptyText='Необязательно';
     var pins=new Ext.form.Checkbox({fieldLabel:'Показывать SVG-точки',checked:!!Number(s.show_pins)}),statusText=new Ext.Toolbar.TextItem(''),saveText='Все изменения сохранены';
+    explain(pins,'Включите для вывода точек привязки меток квартир.');
     var panelId=Ext.id(),host=new Ext.Panel({region:'center',layout:'fit',border:false,html:'<div id="'+panelId+'" style="height:100%"></div>',listeners:{afterrender:function(){loadCanvas();}}});
     var properties=new Ext.form.FormPanel({region:'east',title:'Выбранный контур',width:260,minSize:220,split:true,autoScroll:true,labelAlign:'top',bodyStyle:'padding:18px',cls:'pe-properties',items:[number,keyField,{xtype:'container',layout:'column',height:62,width:215,defaults:{width:48,style:'margin-right:8px'},items:[{xtype:'button',icon:toolIcon('pin'),tooltip:'Поставить SVG-точку в центре выбранной области',handler:function(){canvas.movePinToCenter();}},{xtype:'button',icon:toolIcon('copy'),tooltip:'Копировать контур с тем же ключом',handler:function(){if(canvas.selected<0)return;canvas.remember();var a=canvas.areas[canvas.selected];canvas.areas.push({key:a.key,d:a.d,points:a.points.map(function(p){return p.slice();})});canvas.selected=canvas.areas.length-1;canvas.touch();canvas.render();selected(canvas.areas[canvas.selected]);}},{xtype:'button',icon:toolIcon('trash'),tooltip:'Удалить выбранную область',handler:function(){canvas.deleteArea();}}]}]});
     function updateStatus(){if(!canvas)return;statusText.setText('<span class="'+(dirty?'pe-unsaved':'pe-saved')+'">'+E(dirty?'Есть изменения':saveText)+'</span>');if(win)win.setTitle('PlanPoint · '+E(title.getValue())+(dirty?' *':''));if(selectButton){selectButton.toggle(!canvas.drawMode&&!canvas.panMode,true);drawButton.toggle(canvas.drawMode,true);handButton.toggle(canvas.panMode,true);if(angleButton)angleButton.toggle(canvas.ortho,true);}}
@@ -107,7 +188,7 @@ function edit(s,refresh){
     number.on('change',function(){rename(false);});keyField.on('change',function(){rename(true);});
     title.on('change',changed);section.on('change',function(){s.section=section.getValue().trim();changed();});pins.on('check',function(_,value){s.show_pins=value?1:0;if(canvas)canvas.render();changed();});
     function codeWindow(initial,svgOnly){
-        var text=acePanel(initial),w=new Ext.Window({title:svgOnly?'Импорт SVG — замена контуров и точек':'Код схемы: изображение, контуры, SVG-точки',modal:true,width:850,height:550,layout:'fit',items:[text],buttons:[{text:'Скачать',handler:function(){var blob=new Blob([text.getValue()],{type:svgOnly?'image/svg+xml;charset=utf-8':'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=svgOnly?'planpoint.svg':'planpoint.html';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);}},{text:'Копировать',handler:function(){text.focus();text.selectText();if(navigator.clipboard)navigator.clipboard.writeText(text.getValue()).catch(function(){document.execCommand('copy');});else document.execCommand('copy');}},{text:'Применить',handler:function(){
+        var text=acePanel(initial),w=new Ext.Window({title:svgOnly?'Импорт SVG — замена контуров и точек':'Код схемы: изображение, контуры, SVG-точки',modal:true,width:Math.min(window.innerWidth-24,850),height:550,layout:'fit',items:[text],buttons:[{text:'Скачать',handler:function(){var blob=new Blob([text.getValue()],{type:svgOnly?'image/svg+xml;charset=utf-8':'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=svgOnly?'planpoint.svg':'planpoint.html';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);}},{text:'Копировать',handler:function(){text.focus();text.selectText();if(navigator.clipboard)navigator.clipboard.writeText(text.getValue()).catch(function(){document.execCommand('copy');});else document.execCommand('copy');}},{text:'Применить',handler:function(){
             var code=text.getValue(),imagePath=s.image.path;
             try{
                 if(!svgOnly){
@@ -169,7 +250,7 @@ function copySchemes(schemes,refresh){
     api('houses',{},function(houses){
         var store=new Ext.data.ArrayStore({fields:['id','caption'],data:houses.map(function(h){return[h.id,h.title+' (#'+h.id+')'];})});
         var choice=new Ext.form.ComboBox({fieldLabel:'Дом назначения',store:store,valueField:'id',displayField:'caption',tpl:'<tpl for="."><div class="x-combo-list-item">{caption:htmlEncode}</div></tpl>',mode:'local',triggerAction:'all',editable:false,value:C.houseId,anchor:'100%'});
-        var w=new Ext.Window({title:'Копировать '+schemes.length+' схем',modal:true,width:480,autoHeight:true,items:[{xtype:'form',bodyStyle:'padding:18px',labelAlign:'top',items:[choice,{xtype:'displayfield',value:'Создадутся копии без назначений этажам. Изображения останутся общими, номера и секция сохранятся.'}]}],buttons:[{text:'Копировать',handler:function(){if(!choice.getValue()){fail('Выберите дом.');return;}api('copy',{ids:Ext.encode(schemes.map(function(s){return s.id;})),target:choice.getValue()},function(){w.close();refresh();});}},{text:'Отмена',handler:function(){w.close();}}]});w.show();
+        var w=new Ext.Window({title:'Копировать '+schemes.length+' схем',modal:true,width:Math.min(window.innerWidth-24,480),autoHeight:true,items:[{xtype:'form',bodyStyle:'padding:18px',labelAlign:'top',items:[choice,{xtype:'displayfield',value:'Создадутся копии без назначений этажам. Изображения останутся общими, номера и секция сохранятся.'}]}],buttons:[{text:'Копировать',handler:function(){if(!choice.getValue()){fail('Выберите дом.');return;}api('copy',{ids:Ext.encode(schemes.map(function(s){return s.id;})),target:choice.getValue()},function(){w.close();refresh();});}},{text:'Отмена',handler:function(){w.close();}}]});w.show();
     });
 }
 function removeScheme(s,refresh){
@@ -187,7 +268,7 @@ function makePanel(){
     var store=new Ext.data.JsonStore({fields:['id','title','image','assignments','floor_labels','revision','section','show_pins','svg_code'],data:[]});
     var sm=new Ext.grid.CheckboxSelectionModel(),search=new Ext.form.TextField({emptyText:'Найти схему по названию…',width:220}),count=new Ext.Toolbar.TextItem('');
     var copyButton=new Ext.Button({text:'Копировать выбранные',disabled:true,handler:function(){copySchemes(sm.getSelections().map(function(r){return r.data;}),refresh);}});
-    var grid=new Ext.grid.GridPanel({store:store,sm:sm,cls:'pe-scheme-grid',autoHeight:true,stripeRows:true,viewConfig:{forceFit:true,emptyText:'<div class="pe-empty"><b>Добавьте первую схему</b><br>Выберите готовое изображение, обведите помещения и назначьте схему этажам.</div>',deferEmptyText:false},columns:[sm,{header:'Схема',dataIndex:'image',width:112,sortable:false,fixed:true,renderer:function(image){return image?'<img class="pe-thumb" src="'+E(image.url)+'" alt="">':'';}},{header:'Название',dataIndex:'title',width:235,sortable:true,renderer:function(v,meta,r){return '<div class="pe-row-title">'+E(v)+'</div><div class="pe-row-meta">'+r.data.image.width+' × '+r.data.image.height+' · '+(r.data.assignments.length?'Назначена этажам':'Без назначений')+'</div>';}},{header:'Этажи',dataIndex:'floor_labels',width:330,renderer:function(f){return '<div class="pe-floor-summary">'+E(G.floorSummary(f))+'</div>';}},{header:'Действия',width:450,fixed:true,sortable:false,renderer:function(){return '<div class="pp-actions">'+[['preview','Просмотр'],['edit','Изменить'],['assign','Этажи'],['copy','Копия'],['delete','Удалить']].map(function(a){return '<button type="button" data-act="'+a[0]+'" class="pp-row-button '+(a[0]==='delete'?'pp-remove':'')+'">'+a[1]+'</button>';}).join('')+'</div>';}}
+    var grid=new Ext.grid.GridPanel({store:store,sm:sm,cls:'pe-scheme-grid',autoHeight:true,stripeRows:true,viewConfig:{forceFit:true,emptyText:'<div class="pe-empty"><b>Добавьте первую схему</b><br>Выберите готовое изображение, обведите помещения и назначьте схему этажам.</div>',deferEmptyText:false},columns:[sm,{header:'Схема',dataIndex:'image',width:112,sortable:false,fixed:true,renderer:function(image){return image?'<img class="pe-thumb" src="'+E(image.url)+'" alt="">':'';}},{header:'Название',dataIndex:'title',width:235,sortable:true,renderer:function(v,meta,r){return '<div class="pe-row-title">'+E(v)+'</div><div class="pe-row-meta">'+r.data.image.width+' × '+r.data.image.height+' · '+(r.data.assignments.length?'Назначена этажам':'Без назначений')+'</div>';}},{header:'Этажи',dataIndex:'floor_labels',width:330,renderer:function(f){return '<div class="pe-floor-summary">'+E(G.floorSummary(f))+'</div>';}},{header:'Действия',width:360,sortable:false,renderer:function(){return '<div class="pp-actions">'+[['preview','Просмотр'],['edit','Изменить'],['assign','Этажи'],['copy','Копия'],['delete','Удалить']].map(function(a){return '<button type="button" data-act="'+a[0]+'" class="pp-row-button '+(a[0]==='delete'?'pp-remove':'')+'">'+a[1]+'</button>';}).join('')+'</div>';}}
     ],tbar:[{text:'Добавить схему',cls:'primary-button',handler:function(){creation(refresh);}},copyButton,'->',search,{text:'Обновить',handler:refresh}],bbar:[count]});
     function dispatch(action,record){var s=record.data;if(action==='preview')preview(s);if(action==='edit')api('get',{id:s.id},function(data){edit(data,refresh);});if(action==='assign')assignments(s,refresh);if(action==='copy')copySchemes([s],refresh);if(action==='delete')removeScheme(s,refresh);}
     grid.on('cellclick',function(g,row,col,e){var button=e.getTarget('button[data-act]');if(button){e.stopEvent();dispatch(button.getAttribute('data-act'),store.getAt(row));}});
@@ -195,8 +276,8 @@ function makePanel(){
     sm.on('selectionchange',function(){copyButton.setDisabled(!sm.getCount());});
     grid.on('rowdblclick',function(g,index){api('get',{id:store.getAt(index).data.id},function(s){edit(s,refresh);});});
     search.on('render',function(){search.getEl().on('keyup',applyFilter);});search.on('change',applyFilter);search.on('specialkey',function(f,e){if(e.getKey()===e.ENTER)applyFilter();});
-    function applyFilter(){var q=search.getValue().trim().toLowerCase();store.clearFilter();if(q)store.filterBy(function(r){return String(r.data.title).toLowerCase().indexOf(q)>=0;});count.setText('Схем: '+store.getCount());}
-    var info=new Ext.Panel({border:false,cls:'pe-house-info',tbar:C.floorId?[{text:'Изменить назначение этого этажа',handler:function(){changeFloor(refresh);}}]:undefined,html:'<div class="pe-note"><b>PlanPoint</b> · Планировки дома</div>'});
+    function applyFilter(){var q=search.getValue().trim().toLowerCase();var view=grid.getView();view.emptyText=q?'<div class="pe-empty"><b>Схемы не найдены</b><br>Попробуйте другое название.</div>':grid.initialConfig.viewConfig.emptyText;store.clearFilter();if(q)store.filterBy(function(r){return String(r.data.title).toLowerCase().indexOf(q)>=0;});count.setText('Схем: '+store.getCount());}
+    var info=new Ext.Panel({border:false,cls:'pe-house-info',tbar:(C.floorId?[{text:'Изменить назначение этого этажа',handler:function(){changeFloor(refresh);}}]:[]).concat(['->',{text:'Инструкция',handler:guide}]),html:'<div class="pe-note"><b>PlanPoint</b> · Планировки дома</div>'});
     function refresh(){grid.getEl()&&grid.getEl().mask('Загрузка схем…');api('list',{house_id:C.houseId},function(items){items.forEach(function(s){knownSchemeTitles[s.id]=s.title;});store.loadData(items);applyFilter();grid.getEl()&&grid.getEl().unmask();
         if(C.floorId){var found=items.find(function(s){return s.assignments.some(function(a){return Number(a.floor_id)===C.floorId;});});info.update('<div class="pe-floor-card">'+(found?'<img class="pe-thumb" src="'+E(found.image.url)+'" alt="">':'')+'<div><b>Планировка этого этажа</b><br>'+(found?E(found.title):'Схема не выбрана')+'<p>Кнопка выше изменит назначение только текущему этажу.</p></div></div>');}
     },function(){grid.getEl()&&grid.getEl().unmask();});}

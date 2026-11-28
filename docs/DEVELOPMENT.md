@@ -10,7 +10,7 @@
 
 ## Сборка
 
-Нужна тестовая установленная MODX 2.8.x с PHP и расширениями из README. Из корня исходников:
+Собирайте каждый пакет на соответствующей основной версии MODX (2.8.x или 3.x) с PHP и расширениями из README. Из корня исходников:
 
 ```bash
 php _build/build.transport.php /absolute/path/to/site/config.core.php
