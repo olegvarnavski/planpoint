@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__.'/document.php';
+require_once __DIR__.'/links.php';
+require_once __DIR__.'/catalog.php';
 class PlanPoint
 {
     public $modx; private $mediaContext='web'; private $db; private $s; private $a; private $l;
@@ -13,16 +15,13 @@ class PlanPoint
     }
     private function modelClass($name)
     {
-        return $this->modx instanceof \MODX\Revolution\modX ? 'MODX\\Revolution\\'.$name : $name;
+        return 'MODX\\Revolution\\'.$name;
     }
     private function mediaSource($id)
     {
-        if ($this->modx instanceof \MODX\Revolution\modX) {
-            return \MODX\Revolution\Sources\modMediaSource::getDefaultSource($this->modx,$id,false);
-        }
-        $this->modx->loadClass('sources.modMediaSource');
-        return modMediaSource::getDefaultSource($this->modx,$id,false);
+        return \MODX\Revolution\Sources\modMediaSource::getDefaultSource($this->modx,$id,false);
     }
+    use PlanPointCatalog;
     public function ids($kind)
     {
         return array_values(array_filter(array_map('intval',explode(',', $this->modx->getOption('planpoint.'.$kind.'_templates',null,'')))));
@@ -72,58 +71,171 @@ class PlanPoint
     {
         $house=$this->house($houseId); $out=array();
         $children=$this->modx->getCollection($this->modelClass('modResource'),array('parent'=>(int)$houseId,'deleted'=>0,'context_key'=>$house->get('context_key')));
+        $sections=[];
+        $floorTemplates=$this->ids('floor');
+        $sectionTemplates=$this->ids('section');
         foreach ($children as $r) {
             if (!$r->checkPolicy('view')) continue;
-            if (in_array((int)$r->get('template'),$this->ids('floor'),true)) $out[]=$this->floorData($r,'');
-            elseif (in_array((int)$r->get('template'),$this->ids('section'),true)) {
-                $fs=$this->modx->getCollection($this->modelClass('modResource'),array('parent'=>$r->get('id'),'deleted'=>0,'context_key'=>$house->get('context_key')));
-                foreach ($fs as $f) if ($f->checkPolicy('view') && in_array((int)$f->get('template'),$this->ids('floor'),true)) $out[]=$this->floorData($f,$r->get('pagetitle'));
+            if (in_array((int)$r->get('template'),$floorTemplates,true)) $out[]=$this->floorData($r,'');
+            elseif (in_array((int)$r->get('template'),$sectionTemplates,true)) {
+                $sections[(int)$r->get('id')]=$r->get('pagetitle');
             }
+        }
+        foreach (array_chunk(array_keys($sections),200) as $parents) {
+            $criteria=['parent:IN'=>$parents,'deleted'=>0,'context_key'=>$house->get('context_key')];
+            foreach ($this->modx->getCollection($this->modelClass('modResource'),$criteria) as $floor) {
+                if ($floor->checkPolicy('view') && in_array((int)$floor->get('template'),$floorTemplates,true)) {
+                    $out[]=$this->floorData($floor,$sections[(int)$floor->get('parent')]);
+                }
+            }
+        }
+        if($out){
+            $ids=array_column($out,'id');
+            $rows=$this->query("SELECT * FROM {$this->a} WHERE floor_id IN (".implode(',',$ids).")")->fetchAll(PDO::FETCH_ASSOC);
+            $byId=array_column($rows,null,'floor_id');
+            foreach($out as $i=>$floor)$out[$i]['assignment']=$byId[$floor['id']]??null;
         }
         usort($out,function($x,$y){return strnatcmp($x['section'].' '.$x['number'],$y['section'].' '.$y['number']);});
         return $out;
     }
     private function floorData($r,$section)
     {
-        $id=(int)$r->get('id'); $a=$this->query("SELECT * FROM {$this->a} WHERE floor_id=?",array($id))->fetch(PDO::FETCH_ASSOC);
-        return array('id'=>$id,'title'=>$r->get('pagetitle'),'number'=>$r->get($this->modx->getOption('planpoint.floor_number_field',null,'menutitle')),'section'=>$section,'assignment'=>$a?:null);
+        $id=(int)$r->get('id'); $a=null;
+        return array('id'=>$id,'title'=>$r->get('pagetitle'),'number'=>$this->number($r),'section'=>$section,'assignment'=>$a?:null);
     }
     public function get($id, $access=true)
     {
         $s=$this->query("SELECT * FROM {$this->s} WHERE id=?",array((int)$id))->fetch(PDO::FETCH_ASSOC);
         if (!$s) throw new InvalidArgumentException('Схема не найдена.');
         if ($access) $this->house($s['house_id']);
+        PlanPointDocument::parse($s['svg_code']);
+        $s['options']=PlanPointLinks::settings($s['options_json']);
         $s['image']=json_decode($s['image_json'],true);
         $s['assignments']=$this->query("SELECT * FROM {$this->a} WHERE scheme_id=?",array((int)$id))->fetchAll(PDO::FETCH_ASSOC);
-        $s['floor_labels']=array();
-        foreach($s['assignments'] as $assignment) {
-            try {
-                $floor=$this->resource($assignment['floor_id'],$access);
-                $parent=$this->resource($floor->get('parent'),$access);
-                $section=in_array((int)$parent->get('template'),$this->ids('section'),true)?$parent->get('pagetitle'):'';
-                $s['floor_labels'][]=array('id'=>(int)$assignment['floor_id'],'number'=>$floor->get($this->modx->getOption('planpoint.floor_number_field',null,'menutitle')),'title'=>$floor->get('pagetitle'),'section'=>$section);
-            } catch(Throwable $e) { $s['floor_labels'][]=array('id'=>(int)$assignment['floor_id'],'number'=>'','title'=>'#'.$assignment['floor_id'],'section'=>''); }
-        }
+        $s['floor_labels']=$access ? $this->floorLabels($s['assignments']) : [];
         return $s;
     }
-    public function listing($id)
+    /** Only retain the fields needed for labels. Check both floor and parent ACLs. */
+    private function visibleLabels(array $ids, bool $floors): array
     {
-        $this->house($id); $out=array();
+        $items=[];
+        foreach (array_chunk(array_unique(array_map('intval',$ids)),200) as $batch) {
+            $criteria=['id:IN'=>$batch,'deleted'=>0];
+            foreach ($this->modx->getCollection($this->modelClass('modResource'),$criteria) as $r) {
+                if (!$r->checkPolicy('view')) continue;
+                $id=(int)$r->get('id');
+                $items[$id]=['title'=>$r->get('pagetitle'),'template'=>(int)$r->get('template')];
+                if ($floors) {
+                    $items[$id]['parent']=(int)$r->get('parent');
+                    $items[$id]['number']=$this->number($r);
+                }
+            }
+        }
+        return $items;
+    }
+
+    private function floorLabels(array $assignments)
+    {
+        $floors=$this->visibleLabels(array_column($assignments,'floor_id'),true);
+        $parents=$this->visibleLabels(array_column($floors,'parent'),false);
+        $sections=$this->ids('section');
+        $labels=[];
+        foreach ($assignments as $assignment) {
+            $id=(int)$assignment['floor_id'];
+            $floor=$floors[$id]??null;
+            $parent=$floor ? ($parents[$floor['parent']]??null) : null;
+            if (!$parent) {
+                $labels[]=['id'=>$id,'number'=>'','title'=>'#'.$id,'section'=>''];
+                continue;
+            }
+            $section=in_array($parent['template'],$sections,true)?$parent['title']:'';
+            $labels[]=['id'=>$id,'number'=>$floor['number'],'title'=>$floor['title'],'section'=>$section];
+        }
+        return $labels;
+    }
+
+    // The grid needs a path count, not the complete drawing. Full reads still validate SVG.
+    private function summaries($id)
+    {
+        $q=$this->query("SELECT id,title,section,revision,show_pins,image_json,options_json,svg_code
+            FROM {$this->s} WHERE house_id=? ORDER BY id DESC", [(int)$id]);
+        $rows=[];
+        while ($row=$q->fetch(PDO::FETCH_ASSOC)) {
+            $row['path_count']=preg_match_all('/<path\b/', $row['svg_code']);
+            $row['image']=json_decode($row['image_json'],true);
+            $row['options']=PlanPointLinks::settings($row['options_json']);
+            unset($row['svg_code'],$row['image_json'],$row['options_json']);
+            $row['assignments']=[];
+            $rows[$row['id']]=$row;
+        }
+        if (!$rows) return [];
+        $q=$this->query("SELECT a.* FROM {$this->a} a JOIN {$this->s} s ON s.id=a.scheme_id
+            WHERE s.house_id=? ORDER BY a.floor_id",[(int)$id]);
+        while ($a=$q->fetch(PDO::FETCH_ASSOC)) {
+            if (isset($rows[$a['scheme_id']])) $rows[$a['scheme_id']]['assignments'][]=$a;
+        }
+        $all=[];
+        foreach ($rows as $row) foreach ($row['assignments'] as $assignment) $all[]=$assignment;
+        $labels=array_column($this->floorLabels($all),null,'id');
+        foreach ($rows as $id=>$row) {
+            $rows[$id]['floor_labels']=[];
+            foreach ($row['assignments'] as $a) $rows[$id]['floor_labels'][]=$labels[(int)$a['floor_id']];
+        }
+        return array_values($rows);
+    }
+    public function toggle($id,$revision,$active,$confirmed)
+    {
+        $owner=(int)$this->get($id)['house_id'];
+        return $this->transaction($owner,function()use($id,$revision,$active,$confirmed,$owner){
+            $s=$this->get($id);
+            $this->revision($s,$revision);
+            if ($s['assignments']&&!$confirmed) throw new RuntimeException('Подтвердите изменение видимости для назначенных этажей.');
+            $options=$s['options'];
+            $options['active']=(bool)$active;
+            if ($active) $this->checkScope($owner,$id,$options);
+            $this->query("UPDATE {$this->s} SET options_json=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?",
+                [json_encode($options,JSON_THROW_ON_ERROR),(int)$this->modx->user->get('id'),date('Y-m-d H:i:s'),$id,$revision]);
+            return $this->get($id);
+        });
+    }
+    public function listing($id, $summary=false)
+    {
+        $this->house($id);
+        if ($summary) return $this->summaries($id);
+        $out=array();
         $q=$this->query("SELECT id FROM {$this->s} WHERE house_id=? ORDER BY id DESC",array((int)$id));
         foreach($q->fetchAll(PDO::FETCH_COLUMN) as $sid) $out[]=$this->get($sid);
         return $out;
     }
     private function transaction($houseId,$fn)
     {
-        $this->db->beginTransaction();
+        // При импорте внешней транзакцией управляет вызывающий код.
+        $nested=$this->db->inTransaction();
+        if ($nested) {
+            $point='pp_'.bin2hex(random_bytes(8));
+            $this->db->exec("SAVEPOINT $point");
+        } else {
+            $this->db->beginTransaction();
+        }
         try {
             $mysql=$this->db->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql';
             $this->query(($mysql?'INSERT IGNORE':'INSERT OR IGNORE')." INTO {$this->l} (house_id) VALUES (0)");
             $this->query("SELECT house_id FROM {$this->l} WHERE house_id=0".($mysql?' FOR UPDATE':''))->fetch();
             $this->query(($mysql?'INSERT IGNORE':'INSERT OR IGNORE')." INTO {$this->l} (house_id) VALUES (?)",array((int)$houseId));
             $this->query("SELECT house_id FROM {$this->l} WHERE house_id=?".($mysql?' FOR UPDATE':''),array((int)$houseId))->fetch();
-            $out=$fn(); $this->db->commit(); return $out;
-        } catch (Throwable $e) { if ($this->db->inTransaction()) $this->db->rollBack(); throw $e; }
+            $out=$fn();
+            if ($nested) $this->db->exec("RELEASE SAVEPOINT $point");
+            else $this->db->commit();
+            return $out;
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) {
+                if ($nested) {
+                    $this->db->exec("ROLLBACK TO SAVEPOINT $point");
+                    $this->db->exec("RELEASE SAVEPOINT $point");
+                } else $this->db->rollBack();
+            }
+            throw $e;
+        }
     }
     private function revision($s,$value)
     {
@@ -154,35 +266,58 @@ class PlanPoint
                 $this->query("INSERT INTO {$this->s} (title,section,image_json,svg_code,show_pins,updated_by,updated_at,house_id,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",$values);
                 $id=(int)$this->db->lastInsertId();
             }
-            return $this->get($id);
+            if(isset($data['options'])){
+                $options=PlanPointLinks::settings($data['options']);
+                $this->checkScope($houseId,$id,$options);
+                $this->query("UPDATE {$this->s} SET options_json=? WHERE id=?",[json_encode($options,JSON_THROW_ON_ERROR),$id]);
+            }
+            $affected=[];
+            if (isset($data['floor_changes'])) {
+                $changes=json_decode($data['floor_changes'],true,512,JSON_THROW_ON_ERROR);
+                if (!is_array($changes['selected']??null)||!is_array($changes['snapshot']??null))
+                    throw new InvalidArgumentException('Проверьте выбор этажей.');
+                $affected=$this->applyFloors($houseId,$id,$changes['selected'],$changes['snapshot'],!empty($changes['confirm_replace']))['affected_floor_ids'];
+            }
+            $result=$this->get($id);
+            foreach ([$s??null,$result] as $row) {
+                if ($row && $row['options']['mode']==='map') $affected[]=$houseId;
+            }
+            $result['affected_floor_ids']=array_values(array_unique(array_merge($affected,array_column($result['assignments'],'floor_id'))));
+            return $result;
         });
     }
     public function assign($schemeId,$selected,$snapshot,$confirmed=false)
     {
         $s=$this->get($schemeId); $houseId=(int)$s['house_id'];
-        return $this->transaction($houseId,function()use($schemeId,$selected,$snapshot,$houseId){
-            $this->get($schemeId);
-            $available=$this->floors($houseId); $map=array(); foreach($available as $f) $map[(int)$f['id']]=$f;
-            $selected=array_values(array_unique(array_map('intval',$selected)));
-            foreach($selected as $fid) if (!isset($map[$fid])) throw new InvalidArgumentException('Этаж не принадлежит дому или недоступен.');
-            foreach($map as $fid=>$f) {
-                $current=$this->query("SELECT * FROM {$this->a} WHERE floor_id=?",array($fid))->fetch(PDO::FETCH_ASSOC);
-                $before=isset($snapshot[(string)$fid])?$snapshot[(string)$fid]:null;
-                if (json_encode($current?:null)!==json_encode($before?:null)) throw new RuntimeException('Назначения изменились. Откройте окно заново.');
-            }
-            foreach($map as $fid=>$f) {
-                $this->query("UPDATE {$this->a} SET scheme_id=0,revision=revision+1,updated_by=?,updated_at=? WHERE floor_id=? AND scheme_id=?",array((int)$this->modx->user->get('id'),date('Y-m-d H:i:s'),$fid,(int)$schemeId));
-            }
-            foreach($selected as $fid) {
-                $before=isset($snapshot[(string)$fid])?$snapshot[(string)$fid]:null;
-                $this->query("DELETE FROM {$this->a} WHERE floor_id=?",array($fid));
-                $this->query("INSERT INTO {$this->a} (floor_id,scheme_id,revision,updated_by,updated_at) VALUES (?,?,?,?,?)",array($fid,(int)$schemeId,$before?(int)$before['revision']+1:1,(int)$this->modx->user->get('id'),date('Y-m-d H:i:s')));
-            }
-            
-            $affected=$selected;
-            foreach($snapshot as $fid=>$assignment) if (isset($map[(int)$fid]) && $assignment && (int)$assignment['scheme_id']===(int)$schemeId) $affected[]=(int)$fid;
-            return array('assigned'=>count($selected),'affected_floor_ids'=>array_values(array_unique($affected)));
+        return $this->transaction($houseId,function()use($schemeId,$selected,$snapshot,$houseId,$confirmed){
+            return $this->applyFloors($houseId,$schemeId,$selected,$snapshot,$confirmed);
         });
+    }
+    private function applyFloors($houseId,$schemeId,$selected,$snapshot,$confirmed)
+    {
+        if ($this->get($schemeId)['options']['mode']!=='floor') throw new InvalidArgumentException('Для генплана или уровня выберите корень в редакторе.');
+        $available=$this->floors($houseId); $map=array(); foreach($available as $f) $map[(int)$f['id']]=$f;
+        $selected=array_values(array_unique(array_map('intval',$selected)));
+        foreach($selected as $fid) if (!isset($map[$fid])) throw new InvalidArgumentException('Этаж не принадлежит дому или недоступен.');
+        foreach($map as $fid=>$f) {
+            $current=$f['assignment'];
+            if (!$confirmed && $current && (int)$current['scheme_id'] && (int)$current['scheme_id']!==(int)$schemeId && in_array($fid,$selected,true))
+                throw new InvalidArgumentException('Подтвердите замену схем этажей.');
+            $before=isset($snapshot[(string)$fid])?$snapshot[(string)$fid]:null;
+            if (json_encode($current?:null)!==json_encode($before?:null)) throw new RuntimeException('Назначения изменились. Откройте окно заново.');
+        }
+        foreach($map as $fid=>$f) {
+            $this->query("UPDATE {$this->a} SET scheme_id=0,revision=revision+1,updated_by=?,updated_at=? WHERE floor_id=? AND scheme_id=?",array((int)$this->modx->user->get('id'),date('Y-m-d H:i:s'),$fid,(int)$schemeId));
+        }
+        foreach($selected as $fid) {
+            $before=isset($snapshot[(string)$fid])?$snapshot[(string)$fid]:null;
+            $this->query("DELETE FROM {$this->a} WHERE floor_id=?",array($fid));
+            $this->query("INSERT INTO {$this->a} (floor_id,scheme_id,revision,updated_by,updated_at) VALUES (?,?,?,?,?)",array($fid,(int)$schemeId,$before?(int)$before['revision']+1:1,(int)$this->modx->user->get('id'),date('Y-m-d H:i:s')));
+        }
+
+        $affected=$selected;
+        foreach($snapshot as $fid=>$assignment) if (isset($map[(int)$fid]) && $assignment && (int)$assignment['scheme_id']===(int)$schemeId) $affected[]=(int)$fid;
+        return array('assigned'=>count($selected),'affected_floor_ids'=>array_values(array_unique($affected)));
     }
     public function floorInfo($floorId)
     {
@@ -199,7 +334,7 @@ class PlanPoint
         $house=$this->houseForFloor($floorId); $houseId=(int)$house->get('id');
         return $this->transaction($houseId,function()use($floorId,$schemeId,$snapshot,$houseId){
             if ((int)$this->houseForFloor($floorId)->get('id')!==$houseId) throw new RuntimeException('Этаж перемещён. Обновите данные.');
-            if ($schemeId) { $s=$this->get($schemeId); if ((int)$s['house_id']!==$houseId) throw new InvalidArgumentException('Схема другого дома.'); }
+            if ($schemeId) { $s=$this->get($schemeId); if ($s['options']['mode']!=='floor'||(int)$s['house_id']!==$houseId) throw new InvalidArgumentException('Схема другого дома.'); }
             $current=$this->query("SELECT * FROM {$this->a} WHERE floor_id=?",array((int)$floorId))->fetch(PDO::FETCH_ASSOC);
             if (json_encode($current?:null)!==json_encode($snapshot?:null)) throw new RuntimeException('Назначение этажа изменилось. Обновите данные.');
             $this->query("DELETE FROM {$this->a} WHERE floor_id=?",array((int)$floorId));
@@ -216,7 +351,10 @@ class PlanPoint
             $out=array(); foreach($ids as $id) {
                 $s=$this->get($id); $now=date('Y-m-d H:i:s'); $u=(int)$this->modx->user->get('id');
                 $this->query("INSERT INTO {$this->s} (house_id,title,section,image_json,svg_code,show_pins,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",array((int)$target,mb_substr('Копия '.$s['title'],0,255),$s['section'],$s['image_json'],$s['svg_code'],$s['show_pins'],$u,$u,$now,$now));
-                $out[]=$this->get((int)$this->db->lastInsertId());
+                $copyId=(int)$this->db->lastInsertId();
+                $options=$s['options'];$options['root']=0;$options['targets']=[];$options['active']=false;
+                $this->query("UPDATE {$this->s} SET options_json=? WHERE id=?",[json_encode($options),$copyId]);
+                $out[]=$this->get($copyId);
             } return $out;
         });
     }
@@ -227,7 +365,9 @@ class PlanPoint
             $s=$this->get($id); $this->revision($s,$revision);
             $this->query("UPDATE {$this->a} SET scheme_id=0,revision=revision+1 WHERE scheme_id=?",array((int)$id));
             $this->query("DELETE FROM {$this->s} WHERE id=?",array((int)$id));
-            return array('deleted'=>true,'file_preserved'=>true,'affected_floor_ids'=>array_map(function($a){return (int)$a['floor_id'];},$s['assignments']),'message'=>'Схема и назначения удалены. Изображение сохранено.');
+            $affected=array_column($s['assignments'],'floor_id');
+            if ($s['options']['mode']==='map') $affected[]=$s['house_id'];
+            return array('deleted'=>true,'file_preserved'=>true,'affected_floor_ids'=>$affected,'message'=>'Схема и назначения удалены. Изображение сохранено.');
         });
         if (!$deleteFile) return $result;
         try {
@@ -261,25 +401,33 @@ class PlanPoint
         if ($tv) { $source=$tv->getSource($this->mediaContext); if ($source) return (int)$source->get('id'); }
         return 1;
     }
-    public function pickerConfig($houseId)
+    public function remoteImage($houseId, $url)
     {
-        $house=$this->house($houseId); $tv=$this->imageTV();
-        if (!$tv || !is_file(MODX_ASSETS_PATH.'components/mixedimage/js/mgr/mixedimage.js')) return null;
-        $opts=$tv->get('input_properties');
-        if (!is_array($opts)) $opts=@unserialize($opts,array('allowed_classes'=>false));
-        if (!is_array($opts)) $opts=array();
-        $source=$tv->getSource($this->mediaContext);
-        if (!$source || !$source->initialize() || !$source->checkPolicy('view')) throw new RuntimeException('Источник TV недоступен.');
-        if ((int)$source->get('id')!==$this->sourceId()) throw new RuntimeException('Источник PlanPoint отличается от источника TV. Укажите planpoint.media_source = 0.');
-        $path=str_replace(array('{id}','{pid}'),array($houseId,$house->get('parent')),isset($opts['path'])?$opts['path']:'');
-        return array('tv_id'=>(int)$tv->get('id'),'source'=>$this->sourceId(),'ms_id'=>$this->sourceId(),'res_id'=>(int)$houseId,'res_alias'=>$house->get('alias'),'p_id'=>(int)$house->get('parent'),'p_alias'=>'','ctx'=>$this->mediaContext,'ctx_path'=>$source->getBaseUrl(),'openPath'=>$path,'acceptedMIMEtypes'=>'image/png,image/jpeg','prefixFilename'=>!empty($opts['prefixFilename'])&&in_array(strtolower((string)$opts['prefixFilename']),array('1','true','yes','да',strtolower($this->modx->lexicon('yes'))),true),'triggerlist'=>'clear,manager,pc,url','removeFile'=>false,'showPreview'=>false,'onlyEdit'=>true);
+        $owner=$this->house($houseId);
+        $tv=$this->imageTV();
+        if (!$tv || $tv->get('type')!=='multipicsingle' || !$tv->checkPolicy('view') || !$tv->checkResourceGroupAccess()
+            || !$this->modx->hasPermission('file_upload')) throw new RuntimeException('Проверьте доступ к TV MultiPic.');
+        $base=MODX_CORE_PATH.'components/multipic/model/';
+        if (!is_file($base.'RemoteFile.php')) throw new RuntimeException('Не установлен MultiPic.');
+        require_once $base.'Service.php';
+        require_once $base.'RemoteFile.php';
+        $service=new \MultiPic\Service($this->modx);
+        $cfg=$service->config($tv,$this->mediaContext,$owner);
+        if ((int)$cfg['source']!==$this->sourceId()) throw new RuntimeException('Источники TV и PlanPoint не совпадают.');
+        $allowed=array_intersect(\MultiPic\SingleFile::extensions($cfg),['png','jpg','jpeg']);
+        if (!$allowed) throw new RuntimeException('Источник не разрешает PNG и JPEG.');
+        $cfg['tv_types']=implode(',',$allowed);
+        $cfg['edge']=PHP_INT_MAX; // Preserve the coordinate system of the original plan.
+        $files=new \MultiPic\SingleFile($service,$cfg,$this->modx->getOption('table_prefix'));
+        $saved=\MultiPic\RemoteFile::download(trim($url),min($cfg['max_bytes'],20971520),[$files,'save']);
+        return $this->image($saved['url']);
     }
     public function image($path)
     {
         $sourceId=$this->sourceId();
         $source=$this->mediaSource($sourceId);
         if (!$source || !$source->initialize() || !$source->checkPolicy('view')) throw new RuntimeException('Источник файлов недоступен.');
-        if (!($source instanceof \MODX\Revolution\Sources\modFileMediaSource || $source->get('class_key')==='sources.modFileMediaSource')) throw new InvalidArgumentException('Первая альфа поддерживает файловый источник MODX.');
+        if (!($source instanceof \MODX\Revolution\Sources\modFileMediaSource)) throw new InvalidArgumentException('Первая альфа поддерживает файловый источник MODX.');
         $path=trim($path); $public=$source->getObjectUrl('');
         if ($public && strpos($path,$public)===0) $path=substr($path,strlen($public));
         $path=ltrim(str_replace('\\','/',trim($path)),'/');
@@ -295,7 +443,7 @@ class PlanPoint
     public function upload($file)
     {
         $source=$this->mediaSource($this->sourceId());
-        if (!$source || !$source->initialize() || !$source->checkPolicy('create') || !($source instanceof \MODX\Revolution\Sources\modFileMediaSource || $source->get('class_key')==='sources.modFileMediaSource')) throw new RuntimeException('Нет права загрузки в файловый источник.');
+        if (!$source || !$source->initialize() || !$source->checkPolicy('create') || !($source instanceof \MODX\Revolution\Sources\modFileMediaSource)) throw new RuntimeException('Нет права загрузки в файловый источник.');
         if ($file['error']!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']) || $file['size']>20*1024*1024) throw new InvalidArgumentException('Ошибка загрузки или файл больше 20 МБ.');
         $info=@getimagesize($file['tmp_name']);
         if (!$info || !in_array($info[2],array(IMAGETYPE_PNG,IMAGETYPE_JPEG),true)) throw new InvalidArgumentException('Нужен PNG или JPG.');
@@ -311,14 +459,35 @@ class PlanPoint
         }
         return $this->image($folder.'/'.$name);
     }
-    public function render($floorId,$tpl,$empty,$inner=false)
+    public function editorData($id)
+    {
+        $s=$this->get($id);
+        if ($s['options']['mode']==='map') {
+            $s['names']=[];
+            $owner=$this->house($s['house_id']);
+            $filter=['parent'=>(int)$s['house_id'],'context_key'=>$owner->get('context_key'),'deleted'=>0];
+            foreach ($this->modx->getCollection($this->modelClass('modResource'),$filter) as $child) {
+                if ($child->checkPolicy('view')) $s['names'][(int)$child->get('id')]=$child->get('pagetitle');
+            }
+        }
+        return $s;
+    }
+    public function render($floorId,$tpl,$empty,$inner=false,$mapOwner=0)
     {
         try {
-            $house=$this->houseForFloor($floorId,false);
-            $row=$this->query("SELECT scheme_id FROM {$this->a} WHERE floor_id=?",array((int)$floorId))->fetch(PDO::FETCH_ASSOC);
-            if (!$row || !(int)$row['scheme_id']) return $inner?'':$this->modx->getChunk($empty);
-            $s=$this->get($row['scheme_id'],false);
-            if ((int)$s['house_id']!==(int)$house->get('id')) return $inner?'':$this->modx->getChunk($empty);
+            if ($mapOwner) {
+                $s=$this->publicMap($mapOwner);
+                if ($s) $s['image']=json_decode($s['image_json'],true);
+                if (!$s) return $inner?'':$this->modx->getChunk($empty);
+                $floorId=0;
+            } else {
+                $house=$this->houseForFloor($floorId,false);
+                $row=$this->query("SELECT scheme_id FROM {$this->a} WHERE floor_id=?",array((int)$floorId))->fetch(PDO::FETCH_ASSOC);
+                if (!$row || !(int)$row['scheme_id']) return $inner?'':$this->modx->getChunk($empty);
+                $s=$this->get($row['scheme_id'],false);
+                if(!$s['options']['active'])return $inner?'':$this->modx->getChunk($empty);
+                if ((int)$s['house_id']!==(int)$house->get('id')) return $inner?'':$this->modx->getChunk($empty);
+            }
             $doc=PlanPointDocument::parse($s['svg_code']); $svg=$s['svg_code'];
             if (!$s['show_pins']) { $d=new DOMDocument(); $d->loadXML($svg,LIBXML_NONET); foreach(iterator_to_array($d->getElementsByTagName('circle')) as $n) $n->parentNode->removeChild($n); $svg=$d->saveXML($d->documentElement); }
             $esc=function($v){return str_replace(array('[',']','{','}'),array('&#91;','&#93;','&#123;','&#125;'),htmlspecialchars($v,ENT_QUOTES,'UTF-8'));};
@@ -362,7 +531,7 @@ class PlanPoint
     }
     public function refreshCache($floorIds)
     {
-        // A scheme affects floor pages only. Never clean lexicons/scripts/menu or fire global OnCacheUpdate.
+        // Clear only affected floors and map pages. Never clean lexicons/scripts/menu or fire global OnCacheUpdate.
         $this->modx->getCacheManager();
         foreach(array_unique(array_map('intval',$floorIds)) as $id) {
             if ($id<=0) continue;

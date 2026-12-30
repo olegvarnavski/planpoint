@@ -4,21 +4,29 @@ if (!isset($modx)) {
     if (empty($argv[1]) || !is_file($argv[1])) { fwrite(STDERR,"Usage: php _build/build.transport.php /path/to/config.core.php\n"); exit(1); }
     require $argv[1];
     if (is_file(MODX_CORE_PATH.'vendor/autoload.php')) { require_once MODX_CORE_PATH.'vendor/autoload.php'; }
-    if (class_exists('MODX\\Revolution\\modX')) { $modx=new \MODX\Revolution\modX(); }
-    else { require_once MODX_CORE_PATH.'model/modx/modx.class.php'; $modx=new modX(); }
+    $modx=new \MODX\Revolution\modX();
     $modx->initialize('mgr');
 }
 $root=dirname(__DIR__).'/';
-$modern=class_exists('MODX\\Revolution\\modX') && $modx instanceof \MODX\Revolution\modX;
-if ($modern) {
-    $builder=new \MODX\Revolution\Transport\modPackageBuilder($modx);
-} else { $modx->loadClass('transport.modPackageBuilder','',false,true);$builder=new modPackageBuilder($modx); }
-$transportClass=$modern?\xPDO\Transport\xPDOTransport::class:\xPDOTransport::class;
-$class=function($name) use ($modern) { return $modern ? 'MODX\\Revolution\\'.$name : $name; };
-$builder->createPackage('planpoint','0.3.2','alpha');
+$builder=new \MODX\Revolution\Transport\modPackageBuilder($modx);
+$transportClass=\xPDO\Transport\xPDOTransport::class;
+$class=function($name){return 'MODX\\Revolution\\'.$name;};
+$version='0.5.8';
+$builder->createPackage('planpoint',$version,'alpha');
+// Ship interdependent scripts in a single versioned response.
+$dir=$root.'assets/components/planpoint/js/';
+$bundle='';
+foreach (['jr-ui','geometry','editor','manager'] as $name) {
+    $part=file_get_contents($dir.$name.'.js');
+    if (!$part) throw new RuntimeException("Missing PlanPoint script: $name");
+    $bundle.=$part."\n";
+}
+$file=$dir.'planpoint-'.$version.'.js';
+if (file_exists($file)||file_put_contents($file,$bundle)!==strlen($bundle)) throw new RuntimeException('Cannot write manager bundle');
+register_shutdown_function(static function() use ($file) { if (is_file($file)) unlink($file); });
 $namespace=$modx->newObject($class('modNamespace')); $namespace->fromArray(array('name'=>'planpoint','path'=>'{core_path}components/planpoint/','assets_path'=>'{assets_path}components/planpoint/'),'',true,true);
 $builder->registerNamespace($namespace,false,true);
-$settings=array('house_templates'=>'','section_templates'=>'','floor_templates'=>'8','media_source'=>'0','image_tv'=>'imgMigx','image_folder'=>'plans','floor_number_field'=>'menutitle');
+$settings=array('house_templates'=>'','section_templates'=>'','floor_templates'=>'','target_templates'=>'','catalog_adapter'=>'','demo_positions'=>'{}','media_source'=>'0','image_tv'=>'imgMigx','image_folder'=>'plans','floor_number_field'=>'menutitle');
 foreach($settings as $key=>$value) {
     $o=$modx->newObject($class('modSystemSetting')); $o->fromArray(array('key'=>'planpoint.'.$key,'value'=>$value,'xtype'=>$key==='media_source'?'numberfield':'textfield','namespace'=>'planpoint','area'=>'planpoint'),'',true,true);
     $v=$builder->createVehicle($o,array($transportClass::UNIQUE_KEY=>'key',$transportClass::PRESERVE_KEYS=>true,$transportClass::UPDATE_OBJECT=>false));
@@ -35,12 +43,13 @@ $attr=array($transportClass::UNIQUE_KEY=>'category',$transportClass::PRESERVE_KE
  'Chunks'=>array($transportClass::UNIQUE_KEY=>'name',$transportClass::PRESERVE_KEYS=>false,$transportClass::UPDATE_OBJECT=>false),
  'Plugins'=>array($transportClass::UNIQUE_KEY=>'name',$transportClass::PRESERVE_KEYS=>false,$transportClass::UPDATE_OBJECT=>true,$transportClass::RELATED_OBJECTS=>true,$transportClass::RELATED_OBJECT_ATTRIBUTES=>array('PluginEvents'=>array($transportClass::UNIQUE_KEY=>array('pluginid','event'),$transportClass::PRESERVE_KEYS=>true,$transportClass::UPDATE_OBJECT=>true)))
 ));
+$attr[$transportClass::ABORT_INSTALL_ON_VEHICLE_FAIL] = true;
 $v=$builder->createVehicle($category,$attr);
 $v->validate('php',array('source'=>$root.'_build/validator.php'));
 $v->resolve('file',array('source'=>$root.'core/components/planpoint','target'=>"return MODX_CORE_PATH . 'components/';"));
 $v->resolve('file',array('source'=>$root.'assets/components/planpoint','target'=>"return MODX_ASSETS_PATH . 'components/';"));
 $v->resolve('php',array('source'=>$root.'_build/resolver.php'));
 if(!$builder->putVehicle($v))throw new RuntimeException('Cannot package category');
-$builder->setPackageAttributes(array('readme'=>file_get_contents($root.'README.md'),'license'=>'Copyright 2026. Created for the project owner.','requires'=>array('php'=>'>=7.4','modx'=>($modern ? '>=3.0.0 <4.0.0' : '>=2.8.0 <3.0.0'))));
+$builder->setPackageAttributes(array('readme'=>file_get_contents($root.'README.md'),'license'=>'Copyright 2026. Created for the project owner.','requires'=>array('php'=>'>=7.4','modx'=>'>=3.0.0 <4.0.0')));
 if(!$builder->pack())throw new RuntimeException('Package build failed');
 echo $builder->directory.$builder->filename.PHP_EOL;

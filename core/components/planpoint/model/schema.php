@@ -13,4 +13,8 @@ function planpointInstallSchema($pdo, $prefix, $driver = 'mysql')
         $pdo->exec("CREATE TABLE IF NOT EXISTS `$a` (floor_id INT UNSIGNED NOT NULL, scheme_id INT UNSIGNED NOT NULL, revision INT UNSIGNED NOT NULL, updated_by INT UNSIGNED NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY(floor_id), KEY scheme(scheme_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $pdo->exec("CREATE TABLE IF NOT EXISTS `$l` (house_id INT UNSIGNED NOT NULL, PRIMARY KEY(house_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     }
+    $columns=$pdo->query($driver==='sqlite'?"PRAGMA table_info($s)":"SHOW COLUMNS FROM $s")->fetchAll(PDO::FETCH_ASSOC);
+    if(!in_array('options_json',array_column($columns,$driver==='sqlite'?'name':'Field'),true)){
+        if($pdo->exec("ALTER TABLE $s ADD options_json MEDIUMTEXT NULL")===false) throw new RuntimeException('Не удалось добавить параметры схем.');
+    }
 }

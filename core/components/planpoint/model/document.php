@@ -3,13 +3,16 @@
 class PlanPointDocument
 {
     const MAX_CODE = 1048576;
-    public static function parse($code)
+    public static function parse($code, $view=null)
     {
         if (!is_string($code) || strlen($code) > self::MAX_CODE || trim($code) === '') {
             throw new InvalidArgumentException('SVG пуст или превышает 1 МБ.');
         }
-        if (preg_match('/<!|<\?|\[\[|\{\$_modx/i', $code)) {
+        if (preg_match('/[{}]|<!|<\?|\[\[|\{\$_modx/i', $code)) {
             throw new InvalidArgumentException('DTD, инструкции XML и код MODX/Fenom не поддерживаются.');
+        }
+        if ($view!==null && preg_match('/^\s*<(path|circle|ellipse)\b/', $code)) {
+            $code='<svg xmlns="http://www.w3.org/2000/svg" class="plan-svg__svg" viewBox="'.htmlspecialchars($view,ENT_QUOTES).'">'.$code.'</svg>';
         }
         $previous = libxml_use_internal_errors(true);
         $doc = new DOMDocument();
@@ -21,6 +24,10 @@ class PlanPointDocument
         $root = $doc->documentElement;
         if ($root->namespaceURI && $root->namespaceURI!=='http://www.w3.org/2000/svg') throw new InvalidArgumentException('Неверное пространство имён SVG.');
         self::attributes($root, array('xmlns', 'viewBox', 'class', 'width', 'height'));
+        $normalized=false;
+        if ($view!==null && in_array($root->getAttribute('class'),['','plan-svg__vector'],true)){
+            $root->setAttribute('class','plan-svg__svg');$normalized=true;
+        }
         if ($root->getAttribute('class') !== 'plan-svg__svg') {
             throw new InvalidArgumentException('У svg должен быть class="plan-svg__svg". Код не изменён.');
         }
@@ -28,12 +35,20 @@ class PlanPointDocument
         if (count($v) !== 4) throw new InvalidArgumentException('Нужен viewBox из четырёх чисел.');
         foreach ($v as $n) if (!is_numeric($n) || !is_finite((float)$n)) throw new InvalidArgumentException('Некорректный viewBox.');
         if ($v[2] <= 0 || $v[3] <= 0) throw new InvalidArgumentException('Размер viewBox должен быть положительным.');
-        $areas = array(); $pins = array();
-        foreach ($root->childNodes as $node) {
+        $converted=0; $areas = array(); $pins = array();
+        foreach (iterator_to_array($root->childNodes) as $node) {
             if ($node instanceof DOMComment) continue;
             if ($node instanceof DOMText && trim($node->textContent) === '') continue;
             if (!($node instanceof DOMElement)) throw new InvalidArgumentException('Неподдержанный узел SVG.');
             if ($node->childNodes->length) throw new InvalidArgumentException('Вложенные элементы не поддерживаются.');
+            if ($node->tagName==='ellipse') {
+                self::attributes($node,['cx','cy','rx','ry','data-pin']);
+                foreach(['rx','ry'] as $a) if(!is_numeric($node->getAttribute($a)) || (float)$node->getAttribute($a)<=0 || !is_finite((float)$node->getAttribute($a))) throw new InvalidArgumentException('Проверьте радиусы ellipse.');
+                $circle=$doc->createElementNS($root->namespaceURI,'circle');
+                foreach(['cx','cy','data-pin'] as $a)$circle->setAttribute($a,$node->getAttribute($a));
+                $circle->setAttribute('r','0.4');
+                $root->replaceChild($circle,$node);$node=$circle;$converted++;
+            }
             if ($node->tagName === 'path') {
                 self::attributes($node, array('class', 'data-i', 'd'));
                 if ($node->getAttribute('class') !== 'path-item') throw new InvalidArgumentException('У path нужен class="path-item".');
@@ -54,7 +69,7 @@ class PlanPointDocument
             }
             if (count($areas) + count($pins) > 5000) throw new InvalidArgumentException('Слишком много элементов.');
         }
-        return array('svg'=>$code, 'viewbox'=>implode(' ', $v), 'areas'=>$areas, 'pins'=>array_values($pins));
+        return array('converted'=>$converted,'svg'=>($converted||$normalized)?$doc->saveXML($root):$code, 'viewbox'=>implode(' ', $v), 'areas'=>$areas, 'pins'=>array_values($pins));
     }
     private static function attributes($node, $allowed)
     {

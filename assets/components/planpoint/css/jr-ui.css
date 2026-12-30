@@ -1,0 +1,171 @@
+/* JR UI v1. Standalone defaults also work without JR Manager. */
+.jr-ui {
+    --jr-font: var(--jrm-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif);
+    --jr-ink: var(--jrm-ink, #20232c);
+    --jr-muted: var(--jrm-sub, #515868);
+    --jr-line: var(--jrm-line, #d7dce8);
+    --jr-soft: var(--jrm-button, #eff2f9);
+    --jr-accent: var(--jrm-yellow, #ffda59);
+    --jr-blue: var(--jrm-blue, #305fcd);
+    --jr-selected: var(--jrm-blue-soft, #e7eeff);
+    --jr-field: var(--jrm-field-height, 40px);
+    font: 14px/1.45 var(--jr-font);
+    color: var(--jr-ink);
+}
+.jr-ui.jr-list > .x-panel-bwrap > .x-panel-body {
+    padding: 18px !important;
+    background: var(--jrm-surface, #fff);
+    border-radius: var(--jrm-radius-panel, 16px);
+    container-type: inline-size;
+}
+.jr-ui :is(.jr-line,.jr-actions,.jr-filters) {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:var(--jrm-action-gap, 8px);
+    min-width:0;
+}
+.jr-ui .jr-line { margin-bottom:12px }
+.jr-ui .jr-heading { margin:0; font:600 18px/1.3 var(--jr-font); color:var(--jr-ink) }
+.jr-ui .jr-count { font:500 13px/1.5 var(--jr-font); color:var(--jr-muted); margin-right:auto }
+.jr-ui .jr-filters { margin-left:auto }
+.jr-ui .jr-grid-scroll { overflow-x:auto; scrollbar-width:thin; overscroll-behavior-x:contain }
+.jr-ui .jr-grid-scroll > .x-panel { min-width:var(--jr-grid-min, 640px) }
+.jr-ui :is(.jr-button,.x-window-footer .x-btn) {
+    box-sizing:border-box!important; display:inline-flex!important; align-items:center; justify-content:center;
+    border:0!important; border-radius:var(--jrm-radius-control, 10px)!important; margin:0!important;
+    color:var(--jr-ink)!important; background:var(--jr-soft)!important;
+}
+.jr-ui :is(.jr-button,.x-window-footer .x-btn) button {
+    font:500 13px/18px var(--jr-font)!important; color:inherit!important;
+}
+.jr-ui :is(.jr-button,.x-window-footer .x-btn):not(.x-item-disabled):hover { background:var(--jrm-rule, #e4e9f2)!important }
+.jr-ui :is(.jr-button,.x-window-footer .x-btn).primary-button { background:var(--jr-accent)!important; color:var(--jrm-on-yellow, var(--jr-ink))!important }
+.jr-ui :is(.jr-button,.x-window-footer .x-btn).primary-button:not(.x-item-disabled):hover { background:var(--jrm-yellow-hover, #ffcf32)!important }
+.jr-ui .x-btn.x-item-disabled { opacity:.52 }
+.jr-ui .jr-filters input.x-form-text {
+    box-sizing:border-box!important; height:32px!important; padding:0 10px!important;
+    border:1px solid var(--jr-line)!important; border-radius:var(--jrm-radius-control, 10px)!important; background:var(--jrm-surface, #fff)!important;
+}
+.jr-ui .jr-filters input.x-form-text:focus { border-color:var(--jr-blue)!important }
+.jr-ui .jr-filters .jr-button { padding:0 12px!important; height:32px!important; min-height:32px!important }
+.jr-ui .jr-filters .jr-button button { min-height:0!important; padding-block:0!important }
+.jr-ui.jr-dialog { border-radius:var(--jrm-radius-panel, 16px)!important; background:var(--jrm-surface, #fff) }
+.jr-ui.jr-dialog .x-window-header { color:var(--jr-ink)!important; text-align:left!important; font:600 18px/1.35 var(--jr-font)!important }
+.jr-ui.jr-dialog .x-window-footer .x-toolbar-cell { padding-inline:0!important }
+.jr-ui.jr-dialog .x-form-text:not(textarea) { height:var(--jr-field)!important; box-sizing:border-box!important; border-radius:var(--jrm-radius-control, 10px)!important }
+.jr-ui.jr-dialog :is(.jr-form input:not([type=checkbox],[type=radio],[type=hidden]),.jr-form select):not(.x-form-field) {
+    border:1px solid var(--jr-line); border-radius:var(--jrm-radius-control, 10px); height:var(--jr-field)!important; min-height:var(--jr-field)!important;
+    font:400 14px/1.4 var(--jr-font); color:var(--jr-ink); background-color:var(--jrm-surface, #fff);
+}
+.jr-ui .jr-form :is(input,select):focus-visible { outline:1px solid var(--jr-blue); outline-offset:0 }
+.jr-ui .jr-icon {
+    display:grid; place-items:center; box-sizing:border-box!important; width:32px;height:32px;
+    flex:none; border:none; padding:0; cursor:pointer; border-radius:var(--jrm-radius-small, 8px); background:transparent;
+}
+.jr-ui .jr-icon:hover { background:var(--jr-selected) }
+.jr-ui .jr-icon.jr-danger:hover { background:var(--jrm-danger-soft, #fff0f2) }
+@container (max-width: 700px) {
+    .jr-ui .jr-filters { width:100%; margin:0 }
+    .jr-ui .jr-filters input.x-form-text { flex:1; min-width:100px; height:36px!important }
+    .jr-ui .jr-filters .jr-button { height:var(--jrm-action-height, 36px)!important }
+}
+@media (max-width: 760px) {
+    .jr-ui.jr-list > .x-panel-bwrap > .x-panel-body { padding:12px!important }
+    .jr-ui .jr-grid-scroll { margin-inline:-12px }
+}
+.jr-ui .jr-icon img { width:18px; height:18px; pointer-events:none }
+.jr-ui .jr-inline { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.jr-ui .jr-count { background:var(--jr-soft); border-radius:var(--jrm-radius-small, 8px); padding:2px 7px }
+/* Ext 3 uses a table around a native button. Size only the outer control. */
+.jr-ui :is(.jr-button,.x-window-footer .x-btn) {
+    padding:0 14px!important; min-height:var(--jrm-action-height, 36px); vertical-align:middle!important;
+}
+.jr-ui :is(.jr-button,.x-window-footer .x-btn) :is(tbody,tr,td) {
+    display:flex!important; align-items:center; justify-content:center;
+    padding:0!important; margin:0!important; border:0!important; background:none!important;
+}
+.jr-ui :is(.jr-button,.x-window-footer .x-btn) button {
+    display:inline-flex!important; align-items:center; justify-content:center;
+    height:18px!important; min-height:0!important; margin:0!important; padding:0!important;
+    background:none!important; border:none!important; box-shadow:none!important;
+}
+.jr-ui.jr-dialog .x-window-footer .x-btn.jr-cancel { background:transparent!important; color:var(--jr-muted)!important }
+.jr-ui.jr-dialog .x-window-footer .x-btn.jr-cancel:hover { background:var(--jr-soft)!important }
+.jr-ui.jr-dialog { --jr-gutter:var(--jrm-dialog-padding, 20px); overflow:hidden }
+.jr-ui.jr-dialog .x-window-header { padding:12px var(--jr-gutter)!important; line-height:32px!important }
+.jr-ui.jr-dialog .x-window-header-text { line-height:32px!important; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.jr-ui.jr-dialog .x-window-body { padding:0 var(--jr-gutter) 16px!important }
+.jr-ui.jr-dialog .x-window-footer { padding:10px var(--jr-gutter)!important }
+.jr-ui.jr-dialog .x-window-header .x-tool {
+    position:relative!important; width:32px!important; height:32px!important;
+    margin:0 0 0 6px!important; padding:0!important; border-radius:var(--jrm-radius-control, 10px)!important;
+    background:var(--jr-soft)!important; color:var(--jr-muted)!important; cursor:pointer;
+}
+.jr-ui.jr-dialog .x-window-header .x-tool:hover { background:var(--jr-selected)!important }
+.jr-ui.jr-dialog .x-window-header .x-tool-close:hover { background:var(--jrm-danger-soft, #fff0f2)!important; color:#af2441!important }
+/* shared window icons */
+.jr-ui.jr-dialog .x-window-header .x-tool:is(.x-tool-close,.x-tool-maximize,.x-tool-restore)::before {
+    content:""!important; display:block!important; width:18px!important; height:18px!important;
+    position:absolute!important; inset:7px!important; transform:none!important; background:currentColor!important;
+    mask:var(--jr-tool) center/contain no-repeat; margin:0!important;
+}
+.jr-ui .x-tool-close { --jr-tool:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 4l12 12M4 16L16 4' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") }
+.jr-ui .x-tool-maximize { --jr-tool:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") }
+.jr-ui .x-tool-restore { --jr-tool:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 8h5V3m4 0v5h5m0 4h-5v5m-4 0v-5H3' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") }
+.jr-ui.jr-dialog .x-window-header .x-tool:is(.x-tool-close,.x-tool-maximize,.x-tool-restore)::after { content:none!important }
+.jr-ui.jr-dialog .x-window-header .x-tool:is(.x-tool-close,.x-tool-maximize,.x-tool-restore)>* { display:none!important }
+/* end window icons */
+.jr-ui.jr-dialog .jr-form select:not(.x-form-field) {
+    appearance:none!important; padding-right:34px!important;
+    background:var(--jrm-surface, #fff) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' stroke='%237887a1' fill='none' stroke-linecap='round' stroke-width='1.8'/%3E%3C/svg%3E") right 12px center/16px no-repeat!important;
+}
+.jr-ui.jr-dialog .jr-form :is(input,select):focus-visible { outline:none; border-color:var(--jr-blue) }
+.jr-ui.jr-dialog .jr-form input[type=checkbox] {
+    appearance:none; box-sizing:border-box; width:16px!important; height:16px!important; margin:0; flex:none;
+    border:1px solid #aebbd2; border-radius:var(--jrm-radius-check, 4px); background:var(--jrm-surface, #fff);
+}
+.jr-ui.jr-dialog .jr-form input[type=checkbox]:checked {
+    background:var(--jr-blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8l3 3 7-7' fill='none' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E") center/contain;
+    border-color:var(--jr-blue);
+}
+.jr-ui.jr-dialog .jr-form input[type=checkbox]:focus-visible { outline:2px solid var(--jr-blue); outline-offset:2px }
+@media(max-width:600px){.jr-ui.jr-dialog{--jr-gutter:12px}}
+.jr-ui .jr-more { font:600 13px/1 var(--jr-font); letter-spacing:1px; color:var(--jr-muted) }
+.jr-ui.jr-dialog .x-window-footer .x-toolbar-right-row { display:flex; gap:6px; align-items:center }
+.jr-ui.jr-dialog .x-window-footer .x-toolbar-right-row .x-btn { min-width:max-content; width:auto!important; height:var(--jrm-action-height, 36px)!important; padding-inline:12px!important }
+.jr-ui.jr-dialog .x-window-footer .x-btn button { width:auto!important; white-space:nowrap; font:500 13px/18px var(--jr-font)!important }
+.jr-ui.jr-dialog .jr-hint {
+ display:inline-grid; place-items:center; vertical-align:middle; cursor:help; box-sizing:border-box;
+ width:15px; height:15px; color:#7889aa; border:1px solid; border-radius:50%; font:500 11px/1 var(--jr-font);
+}
+.jr-ui.jr-dialog .jr-hint:is(:hover,:focus-visible) { color:var(--jr-blue) }
+@supports (appearance:base-select) {
+ .jr-ui.jr-dialog .jr-form select:not(.x-form-field),
+ .jr-ui.jr-dialog .jr-form select:not(.x-form-field)::picker(select) { appearance:base-select!important }
+ .jr-ui.jr-dialog .jr-form select:not(.x-form-field) { align-items:center; display:flex; overflow:hidden; white-space:nowrap }
+ .jr-ui .jr-form select::picker-icon { display:none }
+ .jr-ui .jr-form select::picker(select) { border:1px solid var(--jr-line); border-radius:var(--jrm-radius-card, 12px); padding:4px; background:var(--jrm-surface, #fff); box-shadow:0 6px 24px #17284b20 }
+ .jr-ui .jr-form option { padding:8px 10px; border-radius:var(--jrm-radius-small, 8px); font:14px/20px var(--jr-font); color:var(--jr-ink) }
+ .jr-ui .jr-form option:is(:hover,:checked,:focus-visible) { background:var(--jr-selected); color:var(--jr-blue) }
+}
+.x-menu .jr-menu-danger :is(a,.x-menu-item-text),.x-menu a.jr-menu-danger { color:#bf3045!important }
+.jr-ui .jr-icon.jr-danger img {filter:brightness(0) saturate(100%) invert(26%) sepia(75%) saturate(2609%) hue-rotate(326deg)}
+.jr-ui.jr-dialog .jr-form input[type=checkbox]:indeterminate{background:linear-gradient(white,white) center/8px 2px no-repeat var(--jr-blue);border-color:var(--jr-blue)}
+@media(max-width:600px){
+ .jr-ui.jr-dialog .x-window-footer .x-toolbar-right-row > td.x-toolbar-cell{width:auto!important;flex:0 0 auto!important}
+ .jr-ui.jr-dialog .x-window-footer .x-toolbar-right-row{flex-direction:row!important;flex-wrap:wrap;justify-content:flex-end!important}
+}
+/* Ext hides the input and draws a second checkbox on its label. */
+.jr-ui.jr-dialog .jr-form .x-form-check-wrap input[type=checkbox] {
+    opacity:1; position:static; vertical-align:middle; margin-right:8px;
+}
+.jr-ui.jr-dialog .jr-form .x-form-check-wrap input[type=checkbox] + .x-form-cb-label {
+    padding-left:0; margin-left:0; vertical-align:middle;
+}
+.jr-ui.jr-dialog .jr-form .x-form-check-wrap input[type=checkbox] + .x-form-cb-label::before { content:none!important }
+
+:is(.jr-ui .jr-button, .jr-ui .jr-button button):focus-visible {
+    outline: 2px solid var(--jrm-focus-color, var(--jrm-blue, #305fcd)) !important;
+    outline-offset: 2px;
+}

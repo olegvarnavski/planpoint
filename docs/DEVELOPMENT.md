@@ -1,5 +1,11 @@
 # Разработка и сборка
 
+## JR UI Kit
+
+Правь общие элементы в `JR Manager/ui`. Из корня PlanPoint выполни `sh _build/sync-ui.sh` (можно передать путь к каталогу ui). Включи обе копии в изменения модуля. При обычной сборке достаточно локальных копий. Сборщик включает jr-ui.js перед geometry, editor и manager, плагин подключает jr-ui.css перед manager.css.
+
+В manager.js остаются колонки, доступность команд, обращения к API и логика редактора. Не меняй глобальные прототипы Ext. В MODX 3.2.4 при закрытии окна раньше 250 мс отложенная анимация может обратиться к удалённому элементу. JRUIv1.dialog выставляет классы при показе. Для проверки открой просмотр из контекстного меню и сразу закрой его, затем проверь консоль.
+
 ## Устройство
 
 Техническое имя — `planpoint`; PHP-классы и элементы MODX — `PlanPoint*`. Менеджер добавляет вкладку лениво, не переключая исходную вкладку ресурса. JS рисует и редактирует контуры; сервер проверяет SVG, доступ к ресурсам и файлам, ревизии и назначения.
@@ -10,7 +16,7 @@
 
 ## Сборка
 
-Собирайте каждый пакет на соответствующей основной версии MODX (2.8.x или 3.x) с PHP и расширениями из README. Из корня исходников:
+Собирайте текущий пакет на MODX 3.x с PHP и расширениями из README. Из корня исходников:
 
 ```bash
 php _build/build.transport.php /absolute/path/to/site/config.core.php
@@ -43,7 +49,7 @@ php tests/run.php
 
 ```bash
 npm install --no-save playwright
-MODX_SOURCE=/absolute/path/to/revolution-2.8.5-pl \
+MODX_SOURCE=/absolute/path/to/revolution-3.x \
 CHROME_EXECUTABLE=/absolute/path/to/chromium \
 MIXEDIMAGE_JS=/absolute/path/to/mixedimage.js \
 node tests/browser.test.js

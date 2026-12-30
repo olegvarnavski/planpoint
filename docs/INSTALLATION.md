@@ -1,8 +1,12 @@
 # Установка и настройки
 
+## Параметры 0.4.4
+
+Проверь шаблоны владельцев, секций, этажей, источник файлов и права. По умолчанию списки шаблонов пусты. На demo.example.org заданы house_templates 312,308, section_templates 313, floor_templates 310, media_source 2, image_folder plans/planpoint-demo, catalog_adapter quicktown. Дополнительные шаблоны дерева задаются в target_templates. Все имена с префиксом planpoint. Числа относятся только к стенду. demo_positions — JSON по ID этажа и номеру квартиры, учебные позиции 1–5 для 8881 (№11–15), 8867 (№16–20), 8857 (№21–25). Не переносить на рабочий сайт. Внешние поля, TV и шаблоны не менялись.
+
 ## Пакет
 
-Для MODX 3 используйте `dist/modx3/planpoint-0.3.2-alpha.transport.zip`. Для MODX 2.8 скачайте `dist/planpoint-0.2.2-alpha.transport.zip`. ZIP, который GitHub создаёт через «Download ZIP», содержит исходники и не является транспортным пакетом MODX.
+Для MODX 3 используйте `dist/modx3/planpoint-0.4.9-alpha.transport.zip`. Для MODX 2.8 скачайте `dist/planpoint-0.2.2-alpha.transport.zip`. ZIP, который GitHub создаёт через «Download ZIP», содержит исходники и не является транспортным пакетом MODX.
 
 Загрузите transport.zip в `core/packages/`, найдите локальные пакеты в менеджере MODX и установите PlanPoint. Для обновления существующего `planpoint` удалять предыдущую версию не нужно. После обновления перезагрузите страницу менеджера с обновлением кеша браузера.
 

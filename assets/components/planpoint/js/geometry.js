@@ -49,6 +49,49 @@
         }
         return poly[0].slice();
     }
+    // Signed sagitta along the chord normal, clamped to a semicircle.
+    function arc(u,v,p) {
+        var dx=v[0]-u[0],dy=v[1]-u[1],length=Math.hypot(dx,dy);
+        if(!length)return [];
+        var half=length/2,x=u[0]+dx/2,y=u[1]+dy/2,nx=-dy/length,ny=dx/length;
+        var h=Math.max(-half,Math.min(half,(p[0]-x)*nx+(p[1]-y)*ny));
+        if(Math.abs(h)<length*0.0001)return [];
+        var radius=(half*half+h*h)/(2*h),angle=2*Math.atan(h/half);
+        var count=Math.max(4,2*Math.ceil(Math.abs(angle)*8)),out=[];
+        for(var i=1;i<count;i++){
+            var t=angle*(2*i/count-1),along=radius*Math.sin(t),across=h+radius*(Math.cos(t)-1);
+            out.push([x+along*ny+across*nx,y-along*nx+across*ny]);
+        }
+        return out;
+    }
+    // A quadratic Bézier passing through the dragged midpoint at t = 1/2.
+    var bendSteps=24;
+    function bend(u,v,mid){
+        var dx=v[0]-u[0],dy=v[1]-u[1],out=[];
+        if(!dx&&!dy)return out;
+        var x=mid[0]-u[0]-dx/2,y=mid[1]-u[1]-dy/2;
+        if(Math.abs(x*dy-y*dx)<1e-6*Math.hypot(dx,dy))return out;
+        for(var i=1;i<bendSteps;i++){
+            var t=i/bendSteps,w=4*t*(1-t);
+            out.push([u[0]+t*dx+w*x,u[1]+t*dy+w*y]);
+        }
+        return out;
+    }
+    // Recover a handle only for an exact match to our serialized samples.
+    function bends(points){
+        var result=new Map(),n=points.length;
+        for(var i=0;i+bendSteps<=n;i++){
+            var end=points[(i+bendSteps)%n],mid=points[i+bendSteps/2];
+            var samples=bend(points[i],end,mid);
+            if(samples.length&&samples.every(function(p,k){
+                var q=points[i+k+1];
+                return Math.abs(p[0]-q[0])<0.00002&&Math.abs(p[1]-q[1])<0.00002;
+            })){
+                result.set(i,{mid:mid,size:bendSteps});i+=bendSteps-1;
+            }
+        }
+        return result;
+    }
     function nextNumber(areas, section) {
         var used=new Set(areas.map(function(a){return a.key;})); var n=1;
         while(used.has('x'+section+'-'+n)) n++; return String(n);
@@ -63,5 +106,5 @@
             return (group?group+': ':'')+'этажи '+parts.concat(other).join(', ');
         }).join(' · ');
     }
-    return {points:points,path:path,key:key,inside:inside,center:center,nextNumber:nextNumber,floorSummary:floorSummary};
+    return {arc:arc,bend:bend,bends:bends,points:points,path:path,key:key,inside:inside,center:center,nextNumber:nextNumber,floorSummary:floorSummary};
 }));
